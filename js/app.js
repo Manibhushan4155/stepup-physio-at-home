@@ -19,6 +19,8 @@ async function loadSections() {
     try {
       const container = document.getElementById(sec.id);
       if (!container) return;
+      // Production builds include section markup in index.html for crawlers and no-JS visitors.
+      if (container.innerHTML.trim()) return;
       const response = await fetch(sec.file);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} while loading ${sec.file}`);
@@ -501,6 +503,15 @@ async function handleAppointmentSubmit(e) {
 
   const name = document.getElementById("patientName").value.trim();
   const phone = document.getElementById("patientPhone").value.trim();
+  const compactPhone = phone.replace(/[\s()-]/g, "");
+  const normalizedPhone = compactPhone.replace(/^\+91/, "").replace(/^91(?=[0-9]{10}$)/, "");
+  if (!/^[6-9][0-9]{9}$/.test(normalizedPhone)) {
+    const phoneInput = document.getElementById("patientPhone");
+    phoneInput.setCustomValidity("Enter a valid 10-digit Indian mobile number, optionally starting with +91.");
+    phoneInput.reportValidity();
+    phoneInput.setCustomValidity("");
+    return;
+  }
   const date = document.getElementById("patientDate").value;
   const slot = document.getElementById("patientSlot").value;
   const location = document.getElementById("patientLocation").value.trim();
@@ -546,7 +557,7 @@ async function handleAppointmentSubmit(e) {
   if (bookingFeedback) {
     bookingFeedback.classList.remove("hidden");
     bookingFeedback.textContent = whatsappWindow
-      ? "WhatsApp opened with your booking details. Please press Send there to complete your request."
+      ? "WhatsApp opened with your booking details. Press Send to request the visit; the clinic must confirm your appointment."
       : "Your browser blocked the WhatsApp tab. Open WhatsApp using the link below to send your booking.";
     if (!whatsappWindow) {
       const link = document.createElement("a");
@@ -606,10 +617,14 @@ function initCardSliders() {
     let current = 0;
     dotsBox.innerHTML = "";
 
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let paused = prefersReducedMotion;
+
     imgs.forEach((_, idx) => {
       const dot = document.createElement("button");
       dot.type = "button";
-      dot.setAttribute("aria-label", `Slide ${idx + 1}`);
+      dot.setAttribute("aria-label", `Show image ${idx + 1}`);
+      if (idx === 0) dot.setAttribute("aria-current", "true");
       dot.className = `h-2 rounded-full transition-all cursor-pointer ${
         idx === 0 ? "w-4 bg-white" : "w-2 bg-white/50"
       }`;
@@ -624,6 +639,7 @@ function initCardSliders() {
       imgs[current].classList.add("opacity-0");
       if (dots[current]) {
         dots[current].className = "w-2 h-2 rounded-full transition-all bg-white/50 cursor-pointer";
+        dots[current].removeAttribute("aria-current");
       }
 
       current = index;
@@ -632,14 +648,28 @@ function initCardSliders() {
       imgs[current].classList.add("opacity-100");
       if (dots[current]) {
         dots[current].className = "w-4 h-2 rounded-full transition-all bg-white cursor-pointer";
+        dots[current].setAttribute("aria-current", "true");
       }
     }
 
-    setTimeout(() => {
-      setInterval(() => {
-        const next = (current + 1) % imgs.length;
-        goToSlide(next);
-      }, 3000);
-    }, sliderIdx * 500);
+    const toggleButton = document.createElement("button");
+    toggleButton.type = "button";
+    toggleButton.className = "text-white text-[10px] font-bold px-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+    toggleButton.setAttribute("aria-pressed", String(paused));
+    const updateToggleButton = () => {
+      toggleButton.textContent = paused ? "Play" : "Pause";
+      toggleButton.setAttribute("aria-label", paused ? "Resume automatic image rotation" : "Pause automatic image rotation");
+      toggleButton.setAttribute("aria-pressed", String(paused));
+    };
+    updateToggleButton();
+    toggleButton.addEventListener("click", () => {
+      paused = !paused;
+      updateToggleButton();
+    });
+    dotsBox.appendChild(toggleButton);
+
+    setTimeout(() => setInterval(() => {
+      if (!paused && !document.hidden) goToSlide((current + 1) % imgs.length);
+    }, 3000), sliderIdx * 500);
   });
 }

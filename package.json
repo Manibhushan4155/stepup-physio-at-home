@@ -1,0 +1,11 @@
+{
+  "name": "step-up-physio-at-home",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node build.mjs && tailwindcss -c tailwind.config.cjs -i ./src/input.css -o ./dist/assets/css/site.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

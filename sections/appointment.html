@@ -42,7 +42,10 @@
             required
             inputmode="tel"
             autocomplete="tel"
-            placeholder="10-digit mobile number"
+            pattern="(?:\+?91[\s-]?)?[6-9](?:[\s-]*[0-9]){9}"
+            maxlength="16"
+            title="Enter a valid 10-digit Indian mobile number, optionally starting with +91."
+            placeholder="10-digit mobile or +91 number"
             class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
           />
         </div>
@@ -207,7 +210,11 @@
         <p id="locationStatus" class="hidden text-xs font-semibold text-teal-300"></p>
       </div>
 
-      <p class="text-xs leading-relaxed text-slate-400">By submitting, you agree that your booking details (including health concern and address) will be shared with the clinic through WhatsApp and may be sent to its booking spreadsheet. If you use map or GPS features, your location is processed by Google Maps and OpenStreetMap services. Please share only details needed to arrange your visit.</p>
+      <label class="flex items-start gap-3 text-xs leading-relaxed text-slate-300 cursor-pointer">
+        <input type="checkbox" id="bookingConsent" required class="mt-0.5 accent-teal-500 w-4 h-4 shrink-0">
+        <span>I agree to share my contact details, health concern and address with the clinic to arrange this visit. Booking details may be sent through WhatsApp and to the clinic's booking spreadsheet. Map/GPS use may send location data to Google Maps and OpenStreetMap. <strong>Please don't include more health information than needed.</strong></span>
+      </label>
+      <p class="text-xs leading-relaxed text-slate-400">Submitting opens a WhatsApp message for you to send. Your appointment is only confirmed after the clinic replies. The website does not process payment; ask the clinic about payment and cancellation arrangements.</p>
 
       <p id="bookingStatus" class="hidden text-sm text-teal-200" role="status" aria-live="polite"></p>
 
