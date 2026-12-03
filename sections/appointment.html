@@ -40,6 +40,8 @@
             id="patientPhone"
             name="patientPhone"
             required
+            inputmode="tel"
+            autocomplete="tel"
             placeholder="10-digit mobile number"
             class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
           />
@@ -204,6 +206,10 @@
 
         <p id="locationStatus" class="hidden text-xs font-semibold text-teal-300"></p>
       </div>
+
+      <p class="text-xs leading-relaxed text-slate-400">By submitting, you agree that your booking details (including health concern and address) will be shared with the clinic through WhatsApp and may be sent to its booking spreadsheet. If you use map or GPS features, your location is processed by Google Maps and OpenStreetMap services. Please share only details needed to arrange your visit.</p>
+
+      <p id="bookingStatus" class="hidden text-sm text-teal-200" role="status" aria-live="polite"></p>
 
       <!-- Submit Button -->
       <div class="pt-2">

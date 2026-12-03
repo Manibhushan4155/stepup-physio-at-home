@@ -15,10 +15,10 @@ async function loadSections() {
     { id: "sec-footer", file: "sections/footer.html" }
   ];
 
-  for (const sec of sections) {
+  await Promise.all(sections.map(async (sec) => {
     try {
       const container = document.getElementById(sec.id);
-      if (!container) continue;
+      if (!container) return;
       const response = await fetch(sec.file);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} while loading ${sec.file}`);
@@ -27,22 +27,35 @@ async function loadSections() {
       container.innerHTML = html;
     } catch (err) {
       console.error(`Error loading ${sec.file}:`, err);
+      const container = document.getElementById(sec.id);
+      if (container) container.textContent = "This section could not be loaded. Please refresh the page or contact us by phone.";
     }
-  }
+  }));
 
   // Sections load hone ke baad Map aur 5-Image Sliders initialize karein
   initInteractiveMap();
   initCardSliders();
+  const dateInput = document.getElementById("patientDate");
+  if (dateInput) dateInput.min = localDateString();
 }
 
 // Page load hote hi sections link karein
 window.addEventListener("DOMContentLoaded", loadSections);
 
+function localDateString() {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 10);
+}
+
 // 2. Mobile Menu Toggle & Date Picker Helper
 function toggleMenu() {
   const menu = document.getElementById("mobileMenu");
+  const button = document.getElementById("mobileMenuBtn");
   if (menu) {
-    menu.classList.toggle("hidden");
+    const isOpening = menu.classList.contains("hidden");
+    menu.classList.toggle("hidden", !isOpening);
+    if (button) button.setAttribute("aria-expanded", String(isOpening));
   }
 }
 
@@ -108,7 +121,7 @@ async function updatePinnedLocation(lat, lng, fetchAddress = true) {
   const statusEl = document.getElementById("locationStatus");
   if (statusEl) {
     statusEl.classList.remove("hidden");
-    statusEl.innerHTML = `<i class="fa-solid fa-map-pin mr-1"></i> Map Pin Saved! Navigation link attached for Dr. Shashi.`;
+    statusEl.textContent = "Map pin saved. Navigation link attached to your booking.";
   }
 
   if (fetchAddress) {
@@ -261,8 +274,11 @@ function detectCurrentLocation() {
 // 4. Reviews & Visiting Card Functions
 function toggleReviewBox() {
   const box = document.getElementById("reviewFormBox");
+  const button = document.querySelector('[aria-controls="reviewFormBox"]');
   if (box) {
-    box.classList.toggle("hidden");
+    const isOpening = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !isOpening);
+    if (button) button.setAttribute("aria-expanded", String(isOpening));
   }
 }
 
@@ -273,27 +289,9 @@ function addPatientReview(e) {
   const stars = parseInt(document.getElementById("revStars").value, 10) || 5;
   const text = document.getElementById("revText").value.trim();
 
-  let starIcons = "";
-  for (let i = 0; i < stars; i++) {
-    starIcons += '<i class="fa-solid fa-star"></i>';
-  }
-
-  const card = document.createElement("div");
-  card.className = "bg-slate-50 p-7 rounded-2xl border border-teal-200 shadow-sm";
-  card.innerHTML = `
-    <div class="text-amber-400 text-sm mb-3">${starIcons}</div>
-    <p class="text-slate-600 text-sm italic leading-relaxed">"${text}"</p>
-    <div class="mt-6 pt-4 border-t border-slate-200">
-      <h4 class="font-extrabold text-slate-950 text-sm">${name}</h4>
-      <p class="text-xs text-teal-600 font-semibold">${condition}</p>
-    </div>
-  `;
-
-  const reviewsList = document.getElementById("reviewsList");
-  if (reviewsList) {
-    reviewsList.prepend(card);
-  }
-
+  const subject = encodeURIComponent("Patient review for Step Up Physio At Home");
+  const body = encodeURIComponent(`Name: ${name}\nCondition and city: ${condition}\nRating: ${stars}/5\n\nReview:\n${text}`);
+  window.location.href = `mailto:bhushanshashiraj74@gmail.com?subject=${subject}&body=${body}`;
   e.target.reset();
   toggleReviewBox();
 }
@@ -501,11 +499,6 @@ async function handleAppointmentSubmit(e) {
   const submitBtn = e.target.querySelector('button[type="submit"]');
   const originalBtnText = submitBtn ? submitBtn.innerText : "Book a Home Visit on WhatsApp";
 
-  if (submitBtn) {
-    submitBtn.innerText = "Saving & Opening WhatsApp...";
-    submitBtn.disabled = true;
-  }
-
   const name = document.getElementById("patientName").value.trim();
   const phone = document.getElementById("patientPhone").value.trim();
   const date = document.getElementById("patientDate").value;
@@ -540,31 +533,49 @@ async function handleAppointmentSubmit(e) {
     plan
   };
 
+  const whatsappText =
+    `Hello Dr. Shashi Bhushan Kumar, I want to book a home physiotherapy visit from Step Up Physio At Home.\n\n` +
+    `👤 Name: ${name}\n📞 Phone: ${phone}\n🩺 Condition(s): ${problemSummary}\n` +
+    `📅 Date: ${date}\n⏰ Time Slot: ${slot}\n📍 Address: ${location}\n` +
+    `🗺️ Google Maps Navigation Link: ${gpsLink}\n💼 Plan: ${plan}`;
+  const whatsappUrl = `https://wa.me/919508481837?text=${encodeURIComponent(whatsappText)}`;
+  // Open synchronously from the submit gesture so popup blockers do not block WhatsApp.
+  const whatsappWindow = window.open(whatsappUrl, "_blank");
+  if (whatsappWindow) whatsappWindow.opener = null;
+  const bookingFeedback = document.getElementById("bookingStatus");
+  if (bookingFeedback) {
+    bookingFeedback.classList.remove("hidden");
+    bookingFeedback.textContent = whatsappWindow
+      ? "WhatsApp opened with your booking details. Please press Send there to complete your request."
+      : "Your browser blocked the WhatsApp tab. Open WhatsApp using the link below to send your booking.";
+    if (!whatsappWindow) {
+      const link = document.createElement("a");
+      link.href = whatsappUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "underline font-bold ml-1";
+      link.textContent = "Open WhatsApp";
+      bookingFeedback.append(" ", link);
+    }
+  }
+  if (submitBtn) {
+    submitBtn.innerText = "Sending booking details...";
+    submitBtn.disabled = true;
+  }
+
   if (GOOGLE_SCRIPT_URL) {
     try {
       await fetch(GOOGLE_SCRIPT_URL, {
         method: "POST",
         mode: "no-cors",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData)
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(formData),
+        signal: AbortSignal.timeout(8000)
       });
     } catch (err) {
-      console.log("Sheet save skipped:", err);
+      console.error("Sheet save failed:", err);
     }
   }
-
-  const whatsappText =
-    `Hello Dr. Shashi Bhushan Kumar, I want to book a home physiotherapy visit from Step Up Physio At Home.%0A%0A` +
-    `👤 Name: ${encodeURIComponent(name)}%0A` +
-    `📞 Phone: ${encodeURIComponent(phone)}%0A` +
-    `🩺 Condition(s): ${encodeURIComponent(problemSummary)}%0A` +
-    `📅 Date: ${encodeURIComponent(date)}%0A` +
-    `⏰ Time Slot: ${encodeURIComponent(slot)}%0A` +
-    `📍 Address: ${encodeURIComponent(location)}%0A` +
-    `🗺️ Google Maps Navigation Link:%0A${encodeURIComponent(gpsLink)}%0A` +
-    `💼 Plan: ${encodeURIComponent(plan)}`;
-
-  window.open(`https://wa.me/919508481837?text=${whatsappText}`, "_blank");
 
   if (submitBtn) {
     submitBtn.innerText = originalBtnText;
@@ -572,6 +583,8 @@ async function handleAppointmentSubmit(e) {
   }
 
   e.target.reset();
+  const dateInput = document.getElementById("patientDate");
+  if (dateInput) dateInput.min = localDateString();
 
   const otherBox = document.getElementById("otherProblemBox");
   const otherPlanBox = document.getElementById("otherPlanBox");
