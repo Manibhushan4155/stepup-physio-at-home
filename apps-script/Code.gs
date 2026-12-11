@@ -1,7 +1,7 @@
 const APPOINTMENT_HOLD_MINUTES = 60;
 const APPOINTMENT_REQUESTS_SHEET_NAME = "Appointment Requests";
 const APPOINTMENT_CONFIRMED_SHEET_NAME = "Confirmed Appointments";
-const APPOINTMENT_MASTER_SHEET_NAME = "All Details";
+const LEGACY_MASTER_SHEET_NAME = "All Details";
 const APPOINTMENT_STATUSES = ["PENDING", "CONFIRMED", "DECLINED", "CANCELLED", "EXPIRED", "CONFLICT"];
 const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED"];
 const APPOINTMENT_HEADERS = [
@@ -16,7 +16,6 @@ const LEGACY_APPOINTMENT_HEADERS = [
 ];
 const CONFIRMED_HEADERS = APPOINTMENT_HEADERS.concat(["Confirmed At"]);
 const LEGACY_CONFIRMED_HEADERS = LEGACY_APPOINTMENT_HEADERS.concat(["Confirmed At"]);
-const MASTER_HEADERS = APPOINTMENT_HEADERS.concat(["Confirmed At", "Status Updated At"]);
 const BOOKING_ID_INDEX = APPOINTMENT_HEADERS.indexOf("Booking ID");
 const DATE_INDEX = APPOINTMENT_HEADERS.indexOf("Appointment Date");
 const SLOT_KEY_INDEX = APPOINTMENT_HEADERS.indexOf("Slot Key");
@@ -25,8 +24,6 @@ const STATUS_INDEX = APPOINTMENT_HEADERS.indexOf("Status");
 const HOLD_EXPIRES_INDEX = APPOINTMENT_HEADERS.indexOf("Hold Expires At");
 const EMAIL_INDEX = APPOINTMENT_HEADERS.indexOf("Patient Email");
 const STATUS_COLUMN = STATUS_INDEX + 1;
-const CONFIRMED_AT_INDEX = MASTER_HEADERS.indexOf("Confirmed At");
-const STATUS_UPDATED_AT_INDEX = MASTER_HEADERS.indexOf("Status Updated At");
 const APPOINTMENT_SLOTS = [
   ["08:00-09:00", "8:00 AM - 9:00 AM"],
   ["09:00-10:00", "9:00 AM - 10:00 AM"],
@@ -60,8 +57,8 @@ function setupAppointmentsSheet() {
     const confirmedSheet = getOrCreateAppointmentSheet_(
       spreadsheet, APPOINTMENT_CONFIRMED_SHEET_NAME, CONFIRMED_HEADERS
     );
-    const master = getOrCreateMasterSheet_(spreadsheet);
-    syncMasterEntries_(master, requestsSheet, confirmedSheet);
+    const legacyMaster = spreadsheet.getSheetByName(LEGACY_MASTER_SHEET_NAME);
+    if (legacyMaster) spreadsheet.deleteSheet(legacyMaster);
 
     const statusRule = SpreadsheetApp.newDataValidation()
       .requireValueInList(APPOINTMENT_STATUSES, true)
@@ -83,7 +80,7 @@ function setupAppointmentsSheet() {
         .onEdit()
         .create();
     }
-    return "All Details, Appointment Requests, and Confirmed Appointments tabs are ready.";
+    return "Appointment Requests and Confirmed Appointments tabs are ready; the All Details tab was removed.";
   } finally {
     lock.releaseLock();
   }
@@ -113,51 +110,6 @@ function getOrCreateAppointmentSheet_(spreadsheet, sheetName, headers) {
   return sheet;
 }
 
-function getOrCreateMasterSheet_(spreadsheet) {
-  let sheet = spreadsheet.getSheetByName(APPOINTMENT_MASTER_SHEET_NAME);
-  if (!sheet) sheet = spreadsheet.insertSheet(APPOINTMENT_MASTER_SHEET_NAME);
-  const existingStart = findHeaderSequence_(sheet, MASTER_HEADERS);
-  if (existingStart) return { sheet: sheet, startColumn: existingStart };
-
-  const wasEmpty = sheet.getLastRow() === 0;
-  const startColumn = Math.max(sheet.getLastColumn(), 0) + 1;
-  sheet.getRange(1, startColumn, 1, MASTER_HEADERS.length).setValues([MASTER_HEADERS]);
-  sheet.getRange(1, startColumn, 1, MASTER_HEADERS.length).setFontWeight("bold");
-  if (wasEmpty) sheet.setFrozenRows(1);
-  return { sheet: sheet, startColumn: startColumn };
-}
-
-function findHeaderSequence_(sheet, headers) {
-  const lastColumn = sheet.getLastColumn();
-  if (lastColumn < headers.length) return 0;
-  const existingHeaders = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0].map(String);
-  for (let start = 0; start <= existingHeaders.length - headers.length; start++) {
-    if (headers.every((header, index) => existingHeaders[start + index] === header)) return start + 1;
-  }
-  return 0;
-}
-
-function syncMasterEntries_(master, requestsSheet, confirmedSheet) {
-  [
-    { sheet: requestsSheet, hasConfirmedAt: false },
-    { sheet: confirmedSheet, hasConfirmedAt: true }
-  ].forEach((source) => {
-    const lastRow = source.sheet.getLastRow();
-    if (lastRow < 2) return;
-    const rows = source.sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length).getValues();
-    rows.forEach((row, index) => {
-      const bookingId = String(row[BOOKING_ID_INDEX] || "");
-      if (!bookingId || findMasterRow_(master.sheet, master.startColumn, bookingId)) return;
-      const confirmedAt = source.hasConfirmedAt
-        ? source.sheet.getRange(index + 2, CONFIRMED_HEADERS.length).getValue()
-        : "";
-      const masterRow = master.sheet.getLastRow() + 1;
-      master.sheet.getRange(masterRow, master.startColumn, 1, MASTER_HEADERS.length)
-        .setValues([row.concat([confirmedAt, new Date()])]);
-    });
-  });
-}
-
 function doGet(event) {
   const parameters = event && event.parameter ? event.parameter : {};
   const callback = String(parameters.callback || "");
@@ -177,7 +129,7 @@ function doGet(event) {
       const requestRows = readAppointments_(sheets.requests);
       const confirmedRows = readAppointments_(sheets.confirmed);
       const now = new Date();
-      expirePendingRows_(sheets.requests, sheets.master, sheets.masterStartColumn, requestRows, now);
+      expirePendingRows_(sheets.requests, requestRows, now);
       const busySlots = {};
       requestRows.forEach((row) => {
         if (row.status === "PENDING" && row.date === date) busySlots[row.slotKey] = true;
@@ -241,7 +193,7 @@ function reserveAppointment_(input) {
     const rows = readAppointments_(sheets.requests);
     const confirmedRows = readAppointments_(sheets.confirmed);
     const now = new Date();
-    expirePendingRows_(sheets.requests, sheets.master, sheets.masterStartColumn, rows, now);
+    expirePendingRows_(sheets.requests, rows, now);
     const isBusy = rows.concat(confirmedRows).some((row) =>
       row.date === booking.date &&
       row.slotKey === booking.slotKey &&
@@ -261,16 +213,8 @@ function reserveAppointment_(input) {
       booking.date, booking.slotKey, slot[1], safeCell_(booking.location),
       safeCell_(booking.mapLink), safeCell_(booking.plan), "PENDING", expiresAt
     ];
-    const masterRow = sheets.master.getLastRow() + 1;
-    sheets.master.getRange(masterRow, sheets.masterStartColumn, 1, MASTER_HEADERS.length)
-      .setValues([rowValues.concat(["", now])]);
-    try {
-      const newRow = sheets.requests.getLastRow() + 1;
-      sheets.requests.getRange(newRow, 1, 1, rowValues.length).setValues([rowValues]);
-    } catch (error) {
-      sheets.master.deleteRow(masterRow);
-      throw error;
-    }
+    const newRow = sheets.requests.getLastRow() + 1;
+    sheets.requests.getRange(newRow, 1, 1, rowValues.length).setValues([rowValues]);
     return {
       ok: true,
       booking: {
@@ -340,17 +284,10 @@ function getAppointmentSheets_() {
   const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
   const requests = spreadsheet.getSheetByName(APPOINTMENT_REQUESTS_SHEET_NAME);
   const confirmed = spreadsheet.getSheetByName(APPOINTMENT_CONFIRMED_SHEET_NAME);
-  const master = spreadsheet.getSheetByName(APPOINTMENT_MASTER_SHEET_NAME);
-  const masterStartColumn = master ? findHeaderSequence_(master, MASTER_HEADERS) : 0;
-  if (!requests || !confirmed || !masterStartColumn) {
+  if (!requests || !confirmed) {
     throw new Error("Run setupAppointmentsSheet from the clinic spreadsheet before deploying.");
   }
-  return {
-    requests: requests,
-    confirmed: confirmed,
-    master: master,
-    masterStartColumn: masterStartColumn
-  };
+  return { requests: requests, confirmed: confirmed };
 }
 
 function readAppointments_(sheet) {
@@ -383,51 +320,21 @@ function isSlotInFuture_(date, slotKey, now) {
   return start[0] * 60 + start[1] > currentMinutes;
 }
 
-function expirePendingRows_(sheet, master, masterStartColumn, rows, now) {
+function expirePendingRows_(sheet, rows, now) {
   rows.forEach((row) => {
     const expiry = row.expiresAt instanceof Date ? row.expiresAt.getTime() : new Date(row.expiresAt).getTime();
     if (row.status === "PENDING" && Number.isFinite(expiry) && expiry <= now.getTime()) {
       sheet.getRange(row.rowNumber, STATUS_COLUMN).setValue("EXPIRED");
       row.status = "EXPIRED";
-      const masterRow = findMasterRow_(master, masterStartColumn, row.bookingId);
-      if (masterRow) {
-        master.getRange(masterRow, masterStartColumn + STATUS_INDEX).setValue("EXPIRED");
-        master.getRange(masterRow, masterStartColumn + HOLD_EXPIRES_INDEX).setValue("");
-        master.getRange(masterRow, masterStartColumn + STATUS_UPDATED_AT_INDEX).setValue(now);
-        const masterValues = master.getRange(masterRow, masterStartColumn, 1, MASTER_HEADERS.length).getValues()[0];
-        if (!notifyPatient_(bookingFromRow_(masterValues), "EXPIRED")) {
-          sendAdminStatusAlert_(
-            "The booking hold expired, but the patient could not be emailed. Please contact the patient directly."
-          );
-        }
+      sheet.getRange(row.rowNumber, HOLD_EXPIRES_INDEX + 1).setValue("");
+      const rowValues = sheet.getRange(row.rowNumber, 1, 1, APPOINTMENT_HEADERS.length).getValues()[0];
+      if (!notifyPatient_(bookingFromRow_(rowValues), "EXPIRED")) {
+        sendAdminStatusAlert_(
+          "The booking hold expired, but the patient could not be emailed. Please contact the patient directly."
+        );
       }
     }
   });
-}
-
-function findMasterRow_(master, startColumn, bookingId) {
-  const lastRow = master.getLastRow();
-  if (lastRow < 2) return 0;
-  const bookingIds = master.getRange(2, startColumn + BOOKING_ID_INDEX, lastRow - 1, 1).getValues();
-  for (let index = 0; index < bookingIds.length; index++) {
-    if (String(bookingIds[index][0] || "") === bookingId) return index + 2;
-  }
-  return 0;
-}
-
-function updateMasterStatus_(sheets, bookingId, status, now, confirmedAt) {
-  const masterRow = findMasterRow_(sheets.master, sheets.masterStartColumn, bookingId);
-  if (!masterRow) throw new Error("The booking was not found in the All Details tab.");
-  const start = sheets.masterStartColumn;
-  const statusCell = sheets.master.getRange(masterRow, start + STATUS_INDEX);
-  const previousStatus = String(statusCell.getValue() || "").toUpperCase();
-  statusCell.setValue(status);
-  sheets.master.getRange(masterRow, start + HOLD_EXPIRES_INDEX).setValue("");
-  if (confirmedAt !== undefined) {
-    sheets.master.getRange(masterRow, start + CONFIRMED_AT_INDEX).setValue(confirmedAt);
-  }
-  sheets.master.getRange(masterRow, start + STATUS_UPDATED_AT_INDEX).setValue(now);
-  return previousStatus;
 }
 
 function notifyAdmin_(booking) {
@@ -497,7 +404,7 @@ function handleAppointmentStatusEdit(event) {
         ? rowValues[HOLD_EXPIRES_INDEX].getTime()
         : new Date(rowValues[HOLD_EXPIRES_INDEX]).getTime();
       const requestRows = readAppointments_(sheets.requests);
-      expirePendingRows_(sheets.requests, sheets.master, sheets.masterStartColumn, requestRows, now);
+      expirePendingRows_(sheets.requests, requestRows, now);
       const confirmedRows = readAppointments_(sheets.confirmed);
       const hasConflictingBooking = requestRows.some((row) =>
         row.bookingId !== bookingId &&
@@ -513,12 +420,12 @@ function handleAppointmentStatusEdit(event) {
 
       if (!Number.isFinite(expiresAt) || expiresAt <= now.getTime()) {
         bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("EXPIRED");
-        updateMasterStatus_(sheets, bookingId, "EXPIRED", now);
+        bookingSheet.getRange(currentRow, HOLD_EXPIRES_INDEX + 1).setValue("");
         alertMessage = "A pending request expired before it could be confirmed. The slot may have been requested by someone else; check the Appointment Requests tab.";
         patientNotification = { booking: bookingFromRow_(rowValues), status: "EXPIRED" };
       } else if (hasConflictingBooking) {
         bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("CONFLICT");
-        updateMasterStatus_(sheets, bookingId, "CONFLICT", now);
+        bookingSheet.getRange(currentRow, HOLD_EXPIRES_INDEX + 1).setValue("");
         alertMessage = "A confirmation was blocked because another pending or confirmed booking already uses this slot. Review both appointment tabs.";
         patientNotification = { booking: bookingFromRow_(rowValues), status: "CONFLICT" };
       } else {
@@ -532,25 +439,23 @@ function handleAppointmentStatusEdit(event) {
           sheets.confirmed.getRange(destinationRow, 1, 1, CONFIRMED_HEADERS.length)
             .setValues([confirmedValues]);
         }
-        const previousStatus = updateMasterStatus_(sheets, bookingId, "CONFIRMED", now, confirmedAt);
         bookingSheet.deleteRow(currentRow);
-        if (previousStatus !== "CONFIRMED") {
+        if (String(event.oldValue || "").toUpperCase() !== "CONFIRMED") {
           patientNotification = { booking: bookingFromRow_(rowValues), status: "CONFIRMED" };
         }
       }
     } else if (sheetName === APPOINTMENT_REQUESTS_SHEET_NAME) {
       if (!["DECLINED", "CANCELLED", "EXPIRED"].includes(requestedStatus)) return;
       bookingSheet.getRange(currentRow, HOLD_EXPIRES_INDEX + 1).setValue("");
-      const previousStatus = updateMasterStatus_(sheets, bookingId, requestedStatus, now);
-      if (previousStatus !== requestedStatus) {
+      if (String(event.oldValue || "").toUpperCase() !== requestedStatus) {
         patientNotification = { booking: bookingFromRow_(rowValues), status: requestedStatus };
       }
     } else {
       if (!["CONFIRMED", "CANCELLED"].includes(requestedStatus)) return;
-      const previousStatus = getMasterStatus_(sheets, bookingId);
+      const previousStatus = String(event.oldValue || "").toUpperCase();
       if (requestedStatus === "CONFIRMED" && previousStatus !== "CONFIRMED") {
         const requestRows = readAppointments_(sheets.requests);
-        expirePendingRows_(sheets.requests, sheets.master, sheets.masterStartColumn, requestRows, now);
+        expirePendingRows_(sheets.requests, requestRows, now);
         const confirmedRows = readAppointments_(sheets.confirmed);
         const hasConflictingBooking = requestRows.some((row) =>
           row.date === dateCellString_(rowValues[DATE_INDEX]) &&
@@ -564,16 +469,13 @@ function handleAppointmentStatusEdit(event) {
         );
         if (hasConflictingBooking) {
           bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("CANCELLED");
-          updateMasterStatus_(sheets, bookingId, "CANCELLED", now);
           alertMessage = "A cancelled appointment could not be re-confirmed because the slot is no longer available.";
         } else {
-          const previousStatus = updateMasterStatus_(sheets, bookingId, "CONFIRMED", now, now);
           if (previousStatus !== "CONFIRMED") {
             patientNotification = { booking: bookingFromRow_(rowValues), status: "CONFIRMED" };
           }
         }
       } else if (requestedStatus === "CANCELLED") {
-        const previousStatus = updateMasterStatus_(sheets, bookingId, "CANCELLED", now);
         if (previousStatus !== "CANCELLED") {
           patientNotification = { booking: bookingFromRow_(rowValues), status: "CANCELLED" };
         }
@@ -599,13 +501,6 @@ function bookingFromRow_(rowValues) {
     date: dateCellString_(rowValues[DATE_INDEX]),
     slot: String(rowValues[SLOT_LABEL_INDEX] || "")
   };
-}
-
-function getMasterStatus_(sheets, bookingId) {
-  const row = findMasterRow_(sheets.master, sheets.masterStartColumn, bookingId);
-  if (!row) throw new Error("The booking was not found in the All Details tab.");
-  return String(sheets.master.getRange(row, sheets.masterStartColumn + STATUS_INDEX).getValue() || "")
-    .toUpperCase();
 }
 
 function notifyPatient_(booking, status) {
