@@ -155,19 +155,18 @@
 
         <div>
           <label for="patientSlot" class="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">
-            PREFERRED TIME SLOT *
+            AVAILABLE TIME SLOT *
           </label>
           <select
             id="patientSlot"
             name="patientSlot"
             required
-            class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:border-teal-400 focus:outline-none cursor-pointer"
+            disabled
+            class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:border-teal-400 focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <option value="">Select Time Slot</option>
-            <option value="Morning (8:00 AM - 12:00 PM)">Morning (8:00 AM - 12:00 PM)</option>
-            <option value="Afternoon (12:00 PM - 4:00 PM)">Afternoon (12:00 PM - 4:00 PM)</option>
-            <option value="Evening (4:00 PM - 8:30 PM)">Evening (4:00 PM - 8:30 PM)</option>
+            <option value="">Select a date first</option>
           </select>
+          <p id="slotAvailabilityStatus" class="mt-2 text-xs text-slate-300" role="status" aria-live="polite">Choose a date to check available times.</p>
         </div>
 
         <div>
@@ -236,16 +235,16 @@
 
       <label class="flex items-start gap-3 text-xs leading-relaxed text-slate-300 cursor-pointer">
         <input type="checkbox" id="bookingConsent" required class="mt-0.5 accent-teal-500 w-4 h-4 shrink-0">
-        <span>I agree to share my contact details, selected health concerns, optional pain details and address with the clinic to arrange this visit. Booking details may be sent through WhatsApp and to the clinic's booking spreadsheet. Map/GPS use may send location data to Google Maps and OpenStreetMap. <strong>Please don't include more health information than needed.</strong> Read our <a class="font-bold text-teal-300 underline" href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a>.</span>
+        <span>I agree to share my contact details, selected health concerns, optional pain details and address with the clinic to arrange this visit. Booking details are saved to the clinic's booking spreadsheet; the admin email alert includes my name, phone number and requested time. A WhatsApp message is also prepared for me to send. Map/GPS use may send location data to Google Maps and OpenStreetMap. <strong>Please don't include more health information than needed.</strong> Read our <a class="font-bold text-teal-300 underline" href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a>.</span>
       </label>
-      <p class="text-xs leading-relaxed text-slate-400">Submitting opens a WhatsApp message for you to send. Your appointment is only confirmed after the clinic replies. The website does not process payment; ask the clinic about payment and cancellation arrangements.</p>
+      <p class="text-xs leading-relaxed text-slate-400">A selected time is held for up to 60 minutes while the clinic reviews your request. Your appointment is confirmed only when the clinic approves it. The website does not process payment; ask the clinic about payment and cancellation arrangements.</p>
 
       <p id="bookingStatus" class="hidden text-sm text-teal-200" role="status" aria-live="polite"></p>
 
       <!-- Submit Button -->
       <div class="pt-2">
         <button type="submit" class="w-full py-4 px-6 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-extrabold text-base transition shadow-lg cursor-pointer">
-          Book a Home Visit on WhatsApp
+          Request This Time on WhatsApp
         </button>
       </div>
 

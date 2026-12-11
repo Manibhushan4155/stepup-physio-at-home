@@ -1,4 +1,4 @@
-const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxIgDZNxZWXWnVBfjo1dIxo9PYKzQu1OixscL_uLc9e7LlpLeIP2p2PMbzW4a4WmlIQ7g/exec";
+const APPOINTMENT_API_URL = window.STEPUP_APPOINTMENT_API_URL || "";
 
 // 1. Saare modular HTML sections ko index.html me load karne ka function
 async function loadSections() {
@@ -44,6 +44,7 @@ async function loadSections() {
   initConnectivityStatus();
   const dateInput = document.getElementById("patientDate");
   if (dateInput) dateInput.min = localDateString();
+  initBookingSchedule();
   const progressDate = document.getElementById("progressDate");
   if (progressDate) progressDate.value = localDateString();
 }
@@ -85,6 +86,147 @@ function initConnectivityStatus() {
   });
   window.addEventListener("online", updateStatus);
   updateStatus();
+}
+
+function initBookingSchedule() {
+  const dateInput = document.getElementById("patientDate");
+  const slotSelect = document.getElementById("patientSlot");
+  const statusEl = document.getElementById("slotAvailabilityStatus");
+  if (!dateInput || !slotSelect || !statusEl) return;
+
+  if (!APPOINTMENT_API_URL) {
+    slotSelect.disabled = true;
+    statusEl.textContent = "Online slot requests are temporarily unavailable while the clinic schedule is being connected. Please call the clinic.";
+    return;
+  }
+
+  dateInput.addEventListener("change", () => refreshAvailableSlots(dateInput.value));
+}
+
+let availabilityRequestSequence = 0;
+
+function requestAvailableSlots(date) {
+  return new Promise((resolve, reject) => {
+    const randomHex = Math.random().toString(16).slice(2).padEnd(16, "0").slice(0, 16);
+    const callbackName = `stepUpAvailabilityCallback_${randomHex}`;
+    const script = document.createElement("script");
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Availability request timed out."));
+    }, 10000);
+
+    function cleanup() {
+      window.clearTimeout(timeoutId);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = (result) => {
+      cleanup();
+      if (!result || !result.ok || result.date !== date || !Array.isArray(result.slots)) {
+        reject(new Error(result && result.error ? result.error : "Could not load available times."));
+        return;
+      }
+      resolve(result.slots);
+    };
+    script.onerror = () => {
+      cleanup();
+      reject(new Error("Could not connect to the appointment schedule."));
+    };
+    script.src = `${APPOINTMENT_API_URL}?action=availability&date=${encodeURIComponent(date)}&callback=${callbackName}&_=${Date.now()}`;
+    document.head.appendChild(script);
+  });
+}
+
+async function refreshAvailableSlots(date) {
+  const slotSelect = document.getElementById("patientSlot");
+  const statusEl = document.getElementById("slotAvailabilityStatus");
+  if (!slotSelect || !statusEl) return;
+
+  const requestSequence = ++availabilityRequestSequence;
+  slotSelect.disabled = true;
+  slotSelect.replaceChildren(new Option("Checking available times...", ""));
+  statusEl.textContent = "Checking the schedule...";
+
+  if (!date) {
+    slotSelect.replaceChildren(new Option("Select a date first", ""));
+    statusEl.textContent = "Choose a date to check available times.";
+    return;
+  }
+
+  try {
+    const slots = await requestAvailableSlots(date);
+    if (requestSequence !== availabilityRequestSequence) return;
+    slotSelect.replaceChildren(new Option("Select an available time", ""));
+    slots.forEach((slot) => {
+      slotSelect.add(new Option(slot.label, slot.value));
+    });
+    slotSelect.disabled = slots.length === 0;
+    statusEl.textContent = slots.length
+      ? `${slots.length} time ${slots.length === 1 ? "slot is" : "slots are"} available. A request holds a selected time for up to 60 minutes pending clinic approval.`
+      : "No times are available on this date. Please choose another date or call the clinic.";
+  } catch (error) {
+    if (requestSequence !== availabilityRequestSequence) return;
+    slotSelect.replaceChildren(new Option("Availability unavailable", ""));
+    statusEl.textContent = "We couldn't check the schedule. Please try again or call the clinic.";
+    console.error("Schedule availability failed:", error);
+  }
+}
+
+function submitAppointmentRequest(booking) {
+  return new Promise((resolve, reject) => {
+    if (!APPOINTMENT_API_URL) {
+      reject(new Error("The clinic schedule has not been connected yet."));
+      return;
+    }
+
+    const requestId = `booking_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const frameName = `stepUpBookingFrame_${requestId}`;
+    const iframe = document.createElement("iframe");
+    iframe.name = frameName;
+    iframe.title = "Booking request response";
+    iframe.hidden = true;
+    iframe.setAttribute("aria-hidden", "true");
+    document.body.appendChild(iframe);
+
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = APPOINTMENT_API_URL;
+    form.target = frameName;
+    form.hidden = true;
+    [
+      ["requestId", requestId],
+      ["payload", JSON.stringify(booking)],
+      ["website", ""]
+    ].forEach(([name, value]) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+
+    const timeoutId = window.setTimeout(() => finish(new Error("The clinic schedule did not respond. Please try again.")), 15000);
+    const handleMessage = (event) => {
+      if (event.source !== iframe.contentWindow) return;
+      const message = event.data;
+      if (!message || message.source !== "stepup-appointment-api" || message.requestId !== requestId) return;
+      finish(null, message.result);
+    };
+
+    function finish(error, result) {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("message", handleMessage);
+      form.remove();
+      iframe.remove();
+      if (error) reject(error);
+      else resolve(result);
+    }
+
+    window.addEventListener("message", handleMessage);
+    form.submit();
+  });
 }
 
 function initRecoveryTracker() {
@@ -734,7 +876,7 @@ async function shareVisitingCard() {
   window.open(`https://wa.me/?text=${encodeURIComponent(cardText)}`, "_blank");
 }
 
-// 5. Appointment Submit Handler (Google Sheet Date-Sorted Save + WhatsApp)
+// 5. Appointment request handler (pending clinic approval)
 async function handleAppointmentSubmit(e) {
   e.preventDefault();
 
@@ -781,7 +923,9 @@ async function handleAppointmentSubmit(e) {
     return;
   }
   const date = document.getElementById("patientDate").value;
-  const slot = document.getElementById("patientSlot").value;
+  const slotSelect = document.getElementById("patientSlot");
+  const slot = slotSelect.value;
+  const slotLabel = slotSelect.selectedOptions.length ? slotSelect.selectedOptions[0].textContent : slot;
   const painDuration = document.getElementById("painDuration").value;
   const painLevel = document.getElementById("painLevel").value;
   const location = document.getElementById("patientLocation").value.trim();
@@ -803,7 +947,15 @@ async function handleAppointmentSubmit(e) {
       : planEl.value;
   }
 
-  const fullLocationText = `${location} | Map: ${gpsLink}`;
+  if (!slot) {
+    const slotStatus = document.getElementById("slotAvailabilityStatus");
+    if (slotStatus) {
+      slotStatus.textContent = "Choose an available time slot before requesting an appointment.";
+    }
+    document.getElementById("patientSlot").focus();
+    return;
+  }
+
   const formData = {
     name,
     phone,
@@ -812,74 +964,105 @@ async function handleAppointmentSubmit(e) {
     painLevel,
     date,
     slot,
-    location: fullLocationText,
+    location,
+    mapLink: gpsLink,
     plan
   };
 
   const whatsappText =
-    `Hello Dr. Shashi Bhushan Kumar, I want to book a home physiotherapy visit from Step Up Physio At Home.\n\n` +
+    `Hello Dr. Shashi Bhushan Kumar, I submitted a home physiotherapy appointment request from Step Up Physio At Home.\n\n` +
     `👤 Name: ${name}\n📞 Phone: ${phone}\n🩺 Condition(s): ${problemSummary}\n` +
     `${painDuration ? `🕒 Concern duration: ${painDuration}\n` : ""}${painLevel ? `📊 Pain level: ${painLevel}\n` : ""}` +
-    `📅 Date: ${date}\n⏰ Time Slot: ${slot}\n📍 Address: ${location}\n` +
-    `🗺️ Google Maps Navigation Link: ${gpsLink}\n💼 Plan: ${plan}`;
+    `📅 Date: ${date}\n⏰ Time Slot: ${slotLabel}\n📍 Address: ${location}\n` +
+    `🗺️ Google Maps Navigation Link: ${gpsLink}\n💼 Plan: ${plan}\n\nPlease confirm or decline this pending request.`;
   const whatsappUrl = `https://wa.me/919508481837?text=${encodeURIComponent(whatsappText)}`;
-  // Open synchronously from the submit gesture so popup blockers do not block WhatsApp.
-  const whatsappWindow = window.open(whatsappUrl, "_blank");
-  if (whatsappWindow) whatsappWindow.opener = null;
   const bookingFeedback = document.getElementById("bookingStatus");
-  if (bookingFeedback) {
-    bookingFeedback.classList.remove("hidden");
-    bookingFeedback.textContent = whatsappWindow
-      ? "WhatsApp opened with your booking details. Press Send to request the visit. The clinic must confirm your appointment; this website cannot verify the spreadsheet save."
-      : "Your browser blocked the WhatsApp tab. Open WhatsApp using the link below to send your request. The clinic must confirm your appointment; this website cannot verify the spreadsheet save.";
-    if (!whatsappWindow) {
-      const link = document.createElement("a");
-      link.href = whatsappUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.className = "underline font-bold ml-1";
-      link.textContent = "Open WhatsApp";
-      bookingFeedback.append(" ", link);
+  if (!APPOINTMENT_API_URL) {
+    if (bookingFeedback) {
+      bookingFeedback.classList.remove("hidden");
+      bookingFeedback.textContent = "Online schedule requests are not connected yet. Please call the clinic to check availability.";
     }
+    return;
   }
+
+  const whatsappWindow = window.open("about:blank", "_blank");
   if (submitBtn) {
-    submitBtn.innerText = "Sending booking details...";
+    submitBtn.innerText = "Checking the schedule...";
     submitBtn.disabled = true;
   }
+  if (bookingFeedback) {
+    bookingFeedback.classList.remove("hidden");
+    bookingFeedback.textContent = "Checking availability and sending your request to the clinic...";
+  }
 
-  if (GOOGLE_SCRIPT_URL) {
-    try {
-      await fetch(GOOGLE_SCRIPT_URL, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(formData),
-        signal: AbortSignal.timeout(8000)
-      });
-    } catch (err) {
-      console.error("Sheet save failed:", err);
+  try {
+    const result = await submitAppointmentRequest({
+      ...formData,
+      consent: true
+    });
+
+    if (!result || !result.ok) {
+      if (whatsappWindow) whatsappWindow.close();
       if (bookingFeedback) {
-        bookingFeedback.textContent = "The booking spreadsheet could not be reached. Please send your request on WhatsApp and contact the clinic if you need to confirm it was received.";
+        bookingFeedback.textContent = result && result.error
+          ? result.error
+          : "The request could not be processed. Please choose another time or call the clinic.";
+      }
+      if (result && result.code === "SLOT_UNAVAILABLE") {
+        await refreshAvailableSlots(date);
+      }
+      return;
+    }
+
+    if (whatsappWindow) {
+      whatsappWindow.opener = null;
+      whatsappWindow.location.href = whatsappUrl;
+    }
+    if (bookingFeedback) {
+      bookingFeedback.textContent = result.notificationSent === false
+        ? `Your request is pending in the clinic's schedule, but the admin email alert failed. Please call the clinic to confirm they received it. Request ID: ${result.bookingId || "saved"}.`
+        : "Your request is pending in the clinic's schedule. WhatsApp is open—press Send to message the clinic. Your appointment is confirmed only after the clinic approves it.";
+      if (!whatsappWindow) {
+        const link = document.createElement("a");
+        link.href = whatsappUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "underline font-bold ml-1";
+        link.textContent = "Open WhatsApp";
+        bookingFeedback.append(" ", link);
       }
     }
+
+    e.target.reset();
+    const dateInput = document.getElementById("patientDate");
+    const slotSelect = document.getElementById("patientSlot");
+    if (dateInput) dateInput.min = localDateString();
+    if (slotSelect) {
+      slotSelect.replaceChildren(new Option("Select a date first", ""));
+      slotSelect.disabled = true;
+    }
+    const slotStatus = document.getElementById("slotAvailabilityStatus");
+    if (slotStatus) slotStatus.textContent = "Choose a date to check available times.";
+
+    const otherBox = document.getElementById("otherProblemBox");
+    const otherPlanBox = document.getElementById("otherPlanBox");
+    const statusEl = document.getElementById("locationStatus");
+    if (otherBox) otherBox.classList.add("hidden");
+    if (otherPlanBox) otherPlanBox.classList.add("hidden");
+    if (statusEl) statusEl.classList.add("hidden");
+    if (gpsInput) gpsInput.value = "";
+  } catch (error) {
+    console.error("Booking request failed:", error);
+    if (whatsappWindow) whatsappWindow.close();
+    if (bookingFeedback) {
+      bookingFeedback.textContent = "We couldn't reach the clinic schedule. Your request was not confirmed; please try again or call the clinic.";
+    }
+  } finally {
+    if (submitBtn) {
+      submitBtn.innerText = originalBtnText;
+      submitBtn.disabled = false;
+    }
   }
-
-  if (submitBtn) {
-    submitBtn.innerText = originalBtnText;
-    submitBtn.disabled = false;
-  }
-
-  e.target.reset();
-  const dateInput = document.getElementById("patientDate");
-  if (dateInput) dateInput.min = localDateString();
-
-  const otherBox = document.getElementById("otherProblemBox");
-  const otherPlanBox = document.getElementById("otherPlanBox");
-  const statusEl = document.getElementById("locationStatus");
-  if (otherBox) otherBox.classList.add("hidden");
-  if (otherPlanBox) otherPlanBox.classList.add("hidden");
-  if (statusEl) statusEl.classList.add("hidden");
-  if (gpsInput) gpsInput.value = "";
 }
 
 // 6. Auto-Changing 5-Image Slideshow for Speciality Cards
