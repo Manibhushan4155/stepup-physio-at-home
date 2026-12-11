@@ -9,6 +9,8 @@ const sectionFiles = [
   ["sec-hero", "hero.html"],
   ["sec-about", "about.html"],
   ["sec-specialities", "specialities.html"],
+  ["sec-health-support", "health-support.html"],
+  ["sec-progress-tracker", "progress-tracker.html"],
   ["sec-process", "process.html"],
   ["sec-pricing", "pricing.html"],
   ["sec-reviews", "reviews.html"],
@@ -36,7 +38,7 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await mkdir(path.join(output, "assets", "css"), { recursive: true });
 await writeFile(path.join(output, "index.html"), html);
-await Promise.all(["images", "js", "robots.txt", "sitemap.xml"].map((item) =>
+await Promise.all(["images", "js", "robots.txt", "sitemap.xml", "privacy.html", "areas"].map((item) =>
   cp(path.join(root, item), path.join(output, item), { recursive: true })
 ));
 console.log("Static site built in dist/");

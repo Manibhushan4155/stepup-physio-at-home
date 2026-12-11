@@ -7,6 +7,8 @@ async function loadSections() {
     { id: "sec-hero", file: "sections/hero.html" },
     { id: "sec-about", file: "sections/about.html" },
     { id: "sec-specialities", file: "sections/specialities.html" },
+    { id: "sec-health-support", file: "sections/health-support.html" },
+    { id: "sec-progress-tracker", file: "sections/progress-tracker.html" },
     { id: "sec-process", file: "sections/process.html" },
     { id: "sec-pricing", file: "sections/pricing.html" },
     { id: "sec-reviews", file: "sections/reviews.html" },
@@ -34,12 +36,16 @@ async function loadSections() {
     }
   }));
 
-  // Sections load hone ke baad Map aur 5-Image Sliders initialize karein
-  initInteractiveMap();
+  // Load the map library only when the booking map is close to the viewport.
+  initLazyInteractiveMap();
   initCardSliders();
   initPainChecker();
+  initRecoveryTracker();
+  initConnectivityStatus();
   const dateInput = document.getElementById("patientDate");
   if (dateInput) dateInput.min = localDateString();
+  const progressDate = document.getElementById("progressDate");
+  if (progressDate) progressDate.value = localDateString();
 }
 
 // Page load hote hi sections link karein
@@ -49,6 +55,113 @@ function localDateString() {
   const now = new Date();
   now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
   return now.toISOString().slice(0, 10);
+}
+
+function initConnectivityStatus() {
+  const statusEl = document.getElementById("networkStatus");
+  if (!statusEl) return;
+
+  const updateStatus = () => {
+    if (!navigator.onLine) {
+      statusEl.dataset.wasOffline = "true";
+      statusEl.textContent = "You are offline. Booking needs an internet connection; your form details will stay on this page.";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    if (statusEl.dataset.wasOffline === "true") {
+      statusEl.textContent = "Connection restored. You can continue your booking.";
+      statusEl.classList.remove("hidden");
+      statusEl.dataset.wasOffline = "false";
+      window.setTimeout(() => statusEl.classList.add("hidden"), 5000);
+    } else {
+      statusEl.classList.add("hidden");
+    }
+  };
+
+  window.addEventListener("offline", () => {
+    statusEl.dataset.wasOffline = "true";
+    updateStatus();
+  });
+  window.addEventListener("online", updateStatus);
+  updateStatus();
+}
+
+function initRecoveryTracker() {
+  const form = document.getElementById("progressEntryForm");
+  const scoreInput = document.getElementById("painScore");
+  const scoreValue = document.getElementById("painScoreValue");
+  const entriesList = document.getElementById("progressEntries");
+  const statusEl = document.getElementById("progressStatus");
+  const downloadButton = document.getElementById("downloadProgress");
+  const clearButton = document.getElementById("clearProgress");
+  if (!form || !scoreInput || !scoreValue || !entriesList || !statusEl || !downloadButton || !clearButton) return;
+
+  const entries = [];
+  scoreInput.addEventListener("input", () => {
+    scoreValue.textContent = scoreInput.value;
+  });
+
+  const renderEntries = () => {
+    entriesList.replaceChildren();
+    entries.forEach((entry) => {
+      const item = document.createElement("li");
+      item.className = "flex flex-col gap-1 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between";
+      const date = document.createElement("strong");
+      date.className = "text-sm text-slate-900";
+      date.textContent = entry.date;
+      const details = document.createElement("span");
+      details.className = "text-sm text-slate-600";
+      details.textContent = `Pain score ${entry.painScore}/10${entry.note ? ` — ${entry.note}` : ""}`;
+      item.append(date, details);
+      entriesList.appendChild(item);
+    });
+    downloadButton.disabled = entries.length === 0;
+    clearButton.disabled = entries.length === 0;
+  };
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (entries.length >= 30) {
+      statusEl.textContent = "You can keep up to 30 entries at a time. Download or clear the current notes to continue.";
+      return;
+    }
+    const formData = new FormData(form);
+    entries.push({
+      date: String(formData.get("date")),
+      painScore: String(formData.get("painScore")),
+      note: String(formData.get("note") || "").trim()
+    });
+    entries.sort((a, b) => a.date.localeCompare(b.date));
+    renderEntries();
+    statusEl.textContent = "Note added to this page only. It has not been sent or saved.";
+    const noteInput = document.getElementById("progressNote");
+    if (noteInput) noteInput.value = "";
+  });
+
+  downloadButton.addEventListener("click", () => {
+    if (!entries.length) return;
+    const escapeCsv = (value) => `"${String(value).replace(/"/g, '""')}"`;
+    const csv = [
+      ["Date", "Pain score (0-10)", "Activity or progress note"].map(escapeCsv).join(","),
+      ...entries.map((entry) => [entry.date, entry.painScore, entry.note].map(escapeCsv).join(","))
+    ].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const downloadLink = document.createElement("a");
+    downloadLink.href = url;
+    downloadLink.download = "recovery-notes.csv";
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  clearButton.addEventListener("click", () => {
+    entries.length = 0;
+    renderEntries();
+    statusEl.textContent = "All temporary notes have been cleared.";
+  });
 }
 
 // 2. Mobile Menu Toggle & Date Picker Helper
@@ -76,8 +189,67 @@ function openDateCalendar(inputEl) {
 // 3. Interactive Map Initialization (Noida & Delhi NCR)
 let map;
 let marker;
+let leafletLoadPromise;
 const defaultLat = 28.5823;
 const defaultLng = 77.3100;
+
+function loadLeaflet() {
+  if (typeof L !== "undefined") return Promise.resolve();
+  if (leafletLoadPromise) return leafletLoadPromise;
+
+  leafletLoadPromise = new Promise((resolve, reject) => {
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(stylesheet);
+
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    script.onload = () => resolve();
+    script.onerror = () => {
+      leafletLoadPromise = null;
+      reject(new Error("The interactive map library could not be loaded."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return leafletLoadPromise;
+}
+
+function initLazyInteractiveMap() {
+  const mapEl = document.getElementById("mapPicker");
+  if (!mapEl) return;
+
+  let started = false;
+  const startMap = async () => {
+    if (started) return;
+    started = true;
+    try {
+      await loadLeaflet();
+      initInteractiveMap();
+    } catch (error) {
+      started = false;
+      console.error("Interactive map initialization failed:", error);
+      const statusEl = document.getElementById("locationStatus");
+      if (statusEl) {
+        statusEl.classList.remove("hidden");
+        statusEl.textContent = "The map could not be loaded. You can still enter your address and book a visit.";
+      }
+    }
+  };
+
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        startMap();
+      }
+    }, { rootMargin: "300px" });
+    observer.observe(mapEl);
+  } else {
+    startMap();
+  }
+}
 
 function initInteractiveMap() {
   const mapEl = document.getElementById("mapPicker");
@@ -566,6 +738,15 @@ async function shareVisitingCard() {
 async function handleAppointmentSubmit(e) {
   e.preventDefault();
 
+  if (!navigator.onLine) {
+    const statusEl = document.getElementById("bookingStatus");
+    if (statusEl) {
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = "You are offline. Your details remain in the form; reconnect before requesting the visit.";
+    }
+    return;
+  }
+
   const selectedProblems = [];
   document.querySelectorAll('input[name="problemOption"]:checked').forEach((cb) => {
     selectedProblems.push(cb.value);
@@ -601,6 +782,8 @@ async function handleAppointmentSubmit(e) {
   }
   const date = document.getElementById("patientDate").value;
   const slot = document.getElementById("patientSlot").value;
+  const painDuration = document.getElementById("painDuration").value;
+  const painLevel = document.getElementById("painLevel").value;
   const location = document.getElementById("patientLocation").value.trim();
   const gpsInput = document.getElementById("gpsMapLink");
   let gpsLink = gpsInput ? gpsInput.value : "";
@@ -625,6 +808,8 @@ async function handleAppointmentSubmit(e) {
     name,
     phone,
     problem: problemSummary,
+    painDuration,
+    painLevel,
     date,
     slot,
     location: fullLocationText,
@@ -634,6 +819,7 @@ async function handleAppointmentSubmit(e) {
   const whatsappText =
     `Hello Dr. Shashi Bhushan Kumar, I want to book a home physiotherapy visit from Step Up Physio At Home.\n\n` +
     `👤 Name: ${name}\n📞 Phone: ${phone}\n🩺 Condition(s): ${problemSummary}\n` +
+    `${painDuration ? `🕒 Concern duration: ${painDuration}\n` : ""}${painLevel ? `📊 Pain level: ${painLevel}\n` : ""}` +
     `📅 Date: ${date}\n⏰ Time Slot: ${slot}\n📍 Address: ${location}\n` +
     `🗺️ Google Maps Navigation Link: ${gpsLink}\n💼 Plan: ${plan}`;
   const whatsappUrl = `https://wa.me/919508481837?text=${encodeURIComponent(whatsappText)}`;
@@ -644,8 +830,8 @@ async function handleAppointmentSubmit(e) {
   if (bookingFeedback) {
     bookingFeedback.classList.remove("hidden");
     bookingFeedback.textContent = whatsappWindow
-      ? "WhatsApp opened with your booking details. Press Send to request the visit; the clinic must confirm your appointment."
-      : "Your browser blocked the WhatsApp tab. Open WhatsApp using the link below to send your booking.";
+      ? "WhatsApp opened with your booking details. Press Send to request the visit. The clinic must confirm your appointment; this website cannot verify the spreadsheet save."
+      : "Your browser blocked the WhatsApp tab. Open WhatsApp using the link below to send your request. The clinic must confirm your appointment; this website cannot verify the spreadsheet save.";
     if (!whatsappWindow) {
       const link = document.createElement("a");
       link.href = whatsappUrl;
@@ -672,6 +858,9 @@ async function handleAppointmentSubmit(e) {
       });
     } catch (err) {
       console.error("Sheet save failed:", err);
+      if (bookingFeedback) {
+        bookingFeedback.textContent = "The booking spreadsheet could not be reached. Please send your request on WhatsApp and contact the clinic if you need to confirm it was received.";
+      }
     }
   }
 

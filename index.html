@@ -50,12 +50,12 @@
   </script>
 
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; }
@@ -66,11 +66,14 @@
 <body class="bg-slate-50 text-slate-800 antialiased">
 
   <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:p-3">Skip to main content</a>
+  <div id="networkStatus" class="hidden bg-amber-100 px-4 py-3 text-center text-sm font-semibold text-amber-950" role="status" aria-live="polite"></div>
   <div id="sec-navbar"></div>
   <main id="main-content">
   <div id="sec-hero"></div>
   <div id="sec-about"></div>
   <div id="sec-specialities"></div>
+  <div id="sec-health-support"></div>
+  <div id="sec-progress-tracker"></div>
   <div id="sec-process"></div>
   <div id="sec-pricing"></div>
   <div id="sec-reviews"></div>
@@ -79,6 +82,6 @@
   </main>
   <div id="sec-footer"></div>
 
-  <script src="js/app.js"></script>
+  <script src="js/app.js" defer></script>
 </body>
 </html>
