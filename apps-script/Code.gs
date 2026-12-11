@@ -259,10 +259,6 @@ function doPost(event) {
       result = reserveAppointment_(payload);
       if (result.ok) {
         result.notificationSent = notifyAdmin_(result.booking);
-        result.patientNotificationSent = notifyPatient_(result.booking, "PENDING");
-        if (!result.patientNotificationSent) {
-          sendAdminStatusAlert_("A new request was saved, but its receipt email could not be sent. Please contact the patient directly.");
-        }
         result.bookingId = result.booking.id;
         delete result.booking;
       }
@@ -387,6 +383,12 @@ function getAppointmentSheets_() {
   const confirmed = spreadsheet.getSheetByName(APPOINTMENT_CONFIRMED_SHEET_NAME);
   if (!requests || !confirmed) {
     throw new Error("Run setupAppointmentsSheet from the clinic spreadsheet before deploying.");
+  }
+  const requestHeaders = requests.getRange(1, 1, 1, APPOINTMENT_HEADERS.length).getDisplayValues()[0];
+  const confirmedHeaders = confirmed.getRange(1, 1, 1, CONFIRMED_HEADERS.length).getDisplayValues()[0];
+  if (APPOINTMENT_HEADERS.some((header, index) => requestHeaders[index] !== header) ||
+      CONFIRMED_HEADERS.some((header, index) => confirmedHeaders[index] !== header)) {
+    throw new Error("Appointment sheet columns are outdated. Run setupAppointmentsSheet from the clinic spreadsheet.");
   }
   return { requests: requests, confirmed: confirmed };
 }
@@ -638,19 +640,17 @@ function bookingFromRow_(rowValues) {
     id: String(rowValues[BOOKING_ID_INDEX] || ""),
     name: String(rowValues[2] || ""),
     email: String(rowValues[EMAIL_INDEX] || ""),
+    problem: String(rowValues[APPOINTMENT_HEADERS.indexOf("Condition / Service")] || ""),
     date: dateCellString_(rowValues[DATE_INDEX]),
     slot: String(rowValues[SLOT_LABEL_INDEX] || ""),
-    slotKey: String(rowValues[SLOT_KEY_INDEX] || "")
+    slotKey: String(rowValues[SLOT_KEY_INDEX] || ""),
+    location: String(rowValues[APPOINTMENT_HEADERS.indexOf("Home Address")] || ""),
+    plan: String(rowValues[APPOINTMENT_HEADERS.indexOf("Plan")] || "")
   };
 }
 
 function notifyPatient_(booking, status) {
   const messages = {
-    PENDING: {
-      subject: "We received your physiotherapy appointment request",
-      body: "The clinic has received your request. Your selected time is held for up to 60 minutes while the clinic reviews it. This is not a confirmed appointment.",
-      bodyHindi: "क्लिनिक को आपका अनुरोध मिल गया है। समीक्षा के दौरान चुना गया समय अधिकतम 60 मिनट तक रोका जाएगा। यह अभी पक्की अपॉइंटमेंट नहीं है।"
-    },
     CONFIRMED: {
       subject: "Your physiotherapy appointment is confirmed",
       body: "The clinic has confirmed your home physiotherapy appointment.",
@@ -682,7 +682,7 @@ function notifyPatient_(booking, status) {
   try {
     const statusUrl = bookingStatusUrl_(booking.id);
     const calendarUrl = status === "CONFIRMED" ? googleCalendarUrl_(booking) : "";
-    MailApp.sendEmail({
+    const emailOptions = {
       to: booking.email,
       subject: message.subject,
       body: [
@@ -692,15 +692,24 @@ function notifyPatient_(booking, status) {
         message.bodyHindi,
         "",
         "Booking ID / बुकिंग ID: " + booking.id,
-        "Requested date / तारीख: " + booking.date,
-        "Requested time / समय: " + booking.slot,
+        "Patient / मरीज़: " + booking.name,
+        "Service / सेवा: " + booking.problem,
+        "Appointment date / तारीख: " + booking.date,
+        "Appointment time / समय: " + booking.slot,
+        booking.plan ? "Plan / प्लान: " + booking.plan : "",
+        booking.location ? "Home visit address / घर का पता: " + booking.location : "",
         "",
-        "Check your booking status / बुकिंग स्थिति देखें: " + statusUrl,
+        "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + statusUrl,
         calendarUrl ? "Add to Google Calendar / कैलेंडर में जोड़ें: " + calendarUrl : "",
         "",
         "Step Up Physio At Home"
-      ].filter((line) => line !== "").join("\n")
-    });
+      ].filter((line) => line !== "").join("\n"),
+      name: "Step Up Physio At Home"
+    };
+    if (PropertiesService.getScriptProperties().getProperty("PATIENT_EMAIL_NO_REPLY") === "true") {
+      emailOptions.noReply = true;
+    }
+    MailApp.sendEmail(emailOptions);
     return true;
   } catch (error) {
     console.error("Patient status email failed: " + safeMessage_(error));

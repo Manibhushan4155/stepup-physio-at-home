@@ -4,6 +4,23 @@ function bookingText(key, fallback, values) {
   return window.stepUpText ? window.stepUpText(key, values, fallback) : fallback;
 }
 
+function showBookingStatusLink(element, message, bookingId) {
+  element.textContent = message;
+  if (!bookingId) return;
+
+  element.appendChild(document.createElement("br"));
+  element.appendChild(document.createTextNode(
+    bookingText("booking.reference", "Booking ID") + ": " + bookingId + " · "
+  ));
+  const link = document.createElement("a");
+  const statusUrl = new URL("booking-status.html", window.location.href);
+  statusUrl.searchParams.set("bookingId", bookingId);
+  link.href = statusUrl.toString();
+  link.textContent = bookingText("booking.checkStatus", "Check booking status");
+  link.className = "font-bold underline underline-offset-2";
+  element.appendChild(link);
+}
+
 // 1. Saare modular HTML sections ko index.html me load karne ka function
 async function loadSections() {
   const sections = [
@@ -953,22 +970,23 @@ async function handleAppointmentSubmit(e) {
     }
 
     if (bookingFeedback) {
-      if (result.patientNotificationSent === false) {
-        bookingFeedback.textContent = bookingText(
-          "booking.patientEmailError",
-          `Your request was saved, but the receipt email could not be sent. Save booking ID ${result.bookingId || "provided"} and call the clinic.`,
-          result.bookingId
-        );
-      } else if (result.notificationSent === false) {
-        bookingFeedback.textContent = bookingText(
-          "booking.receivedEmailError",
-          `Your appointment request was received, but the clinic's email alert could not be sent. Please call the clinic to confirm they received it. Your appointment is not confirmed yet. Request ID: ${result.bookingId || "saved"}.`,
+      if (result.notificationSent === false) {
+        showBookingStatusLink(
+          bookingFeedback,
+          bookingText(
+            "booking.receivedEmailError",
+            "Your request was saved, but the clinic email alert could not be sent. Please call the clinic to confirm it was received."
+          ),
           result.bookingId
         );
       } else {
-        bookingFeedback.textContent = bookingText(
-          "booking.received",
-          "Appointment request received. Your selected time is held for up to 60 minutes while the clinic reviews it. Please wait for a confirmation email. Your appointment is not confirmed until the clinic approves it."
+        showBookingStatusLink(
+          bookingFeedback,
+          bookingText(
+            "booking.received",
+            "Your request was sent to the clinic. The selected time is held for up to 60 minutes. It is not confirmed until the clinic approves it; decision updates will be emailed."
+          ),
+          result.bookingId
         );
       }
     }
