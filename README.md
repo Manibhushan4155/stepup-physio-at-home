@@ -50,6 +50,12 @@ For initial setup, deployment, permissions, and status-management details, read 
 
 Vercel uses the settings in `vercel.json`: run `npm run build` and publish `dist/`. When the GitHub repository is connected to Vercel, pushes to the configured production branch can trigger a deployment.
 
+## Contributing and support
+
+Before opening a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md) and run `npm run build`. GitHub Actions also runs the production build for pull requests and pushes to `main`.
+
+For appointment spreadsheet setup and admin procedures, use the [Apps Script guide](apps-script/DEPLOYMENT.md). For security-sensitive reports, see [SECURITY.md](SECURITY.md). Do not post patient or booking details in public issues or pull requests.
+
 ## Project layout
 
 | Path | Purpose |
@@ -60,6 +66,7 @@ Vercel uses the settings in `vercel.json`: run `npm run build` and publish `dist
 | `js/config.js` | Public appointment API URL |
 | `apps-script/Code.gs` | Google Apps Script appointment backend |
 | `apps-script/DEPLOYMENT.md` | Backend setup and clinic admin guide |
+| `.github/workflows/build.yml` | Pull request and main-branch build check |
 | `build.mjs` | Static-site build script |
 | `privacy.html` | Website privacy notice |
 | `vercel.json` | Vercel build and output configuration |

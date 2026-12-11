@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Appointment spreadsheet and admin setup
+    url: https://github.com/Manibhushan4155/stepup-physio-at-home/blob/main/apps-script/DEPLOYMENT.md
+    about: Read the guide for booking setup and clinic admin workflows.

@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem with the website.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include patient names, contact details, addresses, health information, booking IDs, or spreadsheet data. Redact screenshots before attaching them.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the steps using fictional or non-sensitive information.
+      placeholder: |
+        1. Open the appointment form.
+        2. Choose a future date.
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Browser/version and desktop or mobile
