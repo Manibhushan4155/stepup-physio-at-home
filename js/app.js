@@ -913,6 +913,7 @@ async function handleAppointmentSubmit(e) {
 
   const name = document.getElementById("patientName").value.trim();
   const phone = document.getElementById("patientPhone").value.trim();
+  const email = document.getElementById("patientEmail").value.trim();
   const compactPhone = phone.replace(/[\s()-]/g, "");
   const normalizedPhone = compactPhone.replace(/^\+91/, "").replace(/^91(?=[0-9]{10}$)/, "");
   if (!/^[6-9][0-9]{9}$/.test(normalizedPhone)) {
@@ -959,6 +960,7 @@ async function handleAppointmentSubmit(e) {
   const formData = {
     name,
     phone,
+    email,
     problem: problemSummary,
     painDuration,
     painLevel,
@@ -1020,8 +1022,8 @@ async function handleAppointmentSubmit(e) {
     }
     if (bookingFeedback) {
       bookingFeedback.textContent = result.notificationSent === false
-        ? `Your request is pending in the clinic's schedule, but the admin email alert failed. Please call the clinic to confirm they received it. Request ID: ${result.bookingId || "saved"}.`
-        : "Your request is pending in the clinic's schedule. WhatsApp is open—press Send to message the clinic. Your appointment is confirmed only after the clinic approves it.";
+        ? `Your request is pending in the clinic's schedule, but the admin email alert failed. Please call the clinic to confirm they received it. We will email you when a decision is made. Request ID: ${result.bookingId || "saved"}.`
+        : "Your request is pending in the clinic's schedule. We will email you when the clinic confirms, declines, cancels, or cannot confirm it. WhatsApp is open—press Send to message the clinic. Your appointment is not confirmed yet.";
       if (!whatsappWindow) {
         const link = document.createElement("a");
         link.href = whatsappUrl;

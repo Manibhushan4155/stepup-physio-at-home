@@ -51,6 +51,23 @@
         </div>
       </div>
 
+      <div>
+        <label for="patientEmail" class="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">
+          Email for booking updates *
+        </label>
+        <input
+          type="email"
+          id="patientEmail"
+          name="patientEmail"
+          required
+          maxlength="254"
+          autocomplete="email"
+          placeholder="you@example.com"
+          class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-white placeholder-slate-500 focus:border-teal-400 focus:outline-none"
+        />
+        <p class="text-xs text-slate-400 mt-2">We will email you when the clinic confirms, declines, cancels, or cannot confirm your requested time.</p>
+      </div>
+
       <div class="grid sm:grid-cols-2 gap-6">
         <div>
           <label for="painDuration" class="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">How long have you had this concern? <span class="font-normal normal-case text-slate-400">(optional)</span></label>
@@ -235,7 +252,7 @@
 
       <label class="flex items-start gap-3 text-xs leading-relaxed text-slate-300 cursor-pointer">
         <input type="checkbox" id="bookingConsent" required class="mt-0.5 accent-teal-500 w-4 h-4 shrink-0">
-        <span>I agree to share my contact details, selected health concerns, optional pain details and address with the clinic to arrange this visit. Booking details are saved to the clinic's booking spreadsheet; the admin email alert includes my name, phone number and requested time. A WhatsApp message is also prepared for me to send. Map/GPS use may send location data to Google Maps and OpenStreetMap. <strong>Please don't include more health information than needed.</strong> Read our <a class="font-bold text-teal-300 underline" href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a>.</span>
+        <span>I agree to share my name, phone, email, selected health concerns, optional pain details and address with the clinic to arrange this visit. Booking details are saved to the clinic's private booking spreadsheet; the admin receives a request email, and I will receive an email when the request is confirmed, declined, cancelled, or cannot be confirmed. A WhatsApp message is also prepared for me to send. Map/GPS use may send location data to Google Maps and OpenStreetMap. <strong>Please don't include more health information than needed.</strong> Read our <a class="font-bold text-teal-300 underline" href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a>.</span>
       </label>
       <p class="text-xs leading-relaxed text-slate-400">A selected time is held for up to 60 minutes while the clinic reviews your request. Your appointment is confirmed only when the clinic approves it. The website does not process payment; ask the clinic about payment and cancellation arrangements.</p>
 
