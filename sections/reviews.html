@@ -26,7 +26,7 @@
       <div>
         <span class="text-xs font-extrabold uppercase tracking-wider text-teal-600 bg-teal-50 px-3 py-1 rounded-full">Patient Reviews</span>
         <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 mt-3">Stories of Healing and Hope</h2>
-        <p class="text-slate-500 text-xs sm:text-sm mt-1">Patient stories and feedback from home visits</p>
+        <p class="text-slate-500 text-xs sm:text-sm mt-1">Read verified feedback or share your experience with the clinic.</p>
       </div>
       <button type="button" aria-controls="reviewFormBox" aria-expanded="false" onclick="toggleReviewBox()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-xl transition self-start md:self-auto">
         <i class="fa-solid fa-pen-to-square mr-1.5 text-teal-400"></i> Write a Review
@@ -35,6 +35,7 @@
 
     <div id="reviewFormBox" class="hidden mb-10 bg-slate-50 border border-slate-200 rounded-2xl p-6 sm:p-8 max-w-2xl">
       <h3 class="text-lg font-extrabold text-slate-950 mb-4">Share Your Recovery Experience</h3>
+      <p class="mb-4 text-sm leading-relaxed text-slate-600">Submitting this form opens an email addressed to the clinic; your review is not published automatically. Please share only information you are comfortable sending, and avoid details that identify private medical records.</p>
       <form onsubmit="addPatientReview(event)" class="space-y-4">
         <div class="grid sm:grid-cols-2 gap-4">
           <label class="sr-only" for="revName">Your name</label>
@@ -59,7 +60,7 @@
     </div>
 
     <div id="reviewsList" class="bg-slate-50 p-7 rounded-2xl border border-slate-200 max-w-3xl">
-      <p class="text-slate-600 text-sm leading-relaxed">Patient feedback can be shared with the clinic by email using the form above. Patient stories will be displayed here only after their authenticity and permission to publish are confirmed.</p>
+      <p class="text-slate-600 text-sm leading-relaxed">There are no patient testimonials displayed here at this time. Reviews submitted through the form go to the clinic by email and are not posted automatically. A story will appear on the website only after the clinic confirms it is genuine and receives the patient's permission to publish it.</p>
     </div>
   </div>
 </section>
