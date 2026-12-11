@@ -1,112 +1,32 @@
 <section id="about" class="py-20 bg-white">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <div class="grid lg:grid-cols-12 gap-12 items-center">
+    <div class="max-w-4xl space-y-6">
 
-      <!-- Left Content -->
-      <div class="lg:col-span-7 space-y-6">
-        <span class="text-xs font-extrabold uppercase tracking-wider text-teal-700 bg-teal-100/80 px-3 py-1 rounded-full">About Us</span>
+      <span class="text-xs font-extrabold uppercase tracking-wider text-teal-700 bg-teal-100/80 px-3 py-1 rounded-full">About Us</span>
 
-        <h2 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-950 leading-tight">
-          Physiotherapy That Comes to You
-        </h2>
+      <h2 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-950 leading-tight">
+        Physiotherapy That Comes to You
+      </h2>
 
-        <p class="text-slate-700 text-base sm:text-lg leading-relaxed">
-          <strong class="font-extrabold text-slate-950">Step Up Physio At Home</strong> brings professional physiotherapy to the comfort of your doorstep in Noida and Delhi. Led by <strong class="font-extrabold text-slate-950">Dr. Shashi Bhushan Kumar (PT) — B.P.T, M.P.T (Neuro)</strong>, we provide evidence-based rehabilitation for individuals recovering from surgery, managing chronic pain, or living with neurological conditions.
-        </p>
+      <p class="text-slate-700 text-base sm:text-lg leading-relaxed">
+        <strong class="font-extrabold text-slate-950">Step Up Physio At Home</strong> brings professional physiotherapy to the comfort of your doorstep in Noida and Delhi. Led by <strong class="font-extrabold text-slate-950">Dr. Shashi Bhushan Kumar (PT) — B.P.T, M.P.T (Neuro)</strong>, we provide evidence-based rehabilitation for individuals recovering from surgery, managing chronic pain, or living with neurological conditions.
+      </p>
 
-        <p class="text-slate-600 text-sm sm:text-base leading-relaxed">
-          Every session begins with understanding your condition, lifestyle, and goals so we can create a personalized recovery roadmap that works for you.
-        </p>
+      <p class="text-slate-600 text-sm sm:text-base leading-relaxed">
+        Every session begins with understanding your condition, lifestyle, and goals so we can create a personalized recovery roadmap that works for you.
+      </p>
 
-        <div class="flex flex-wrap items-center gap-4 pt-2">
-          <button type="button" onclick="shareVisitingCard()" class="px-6 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-sm transition shadow-md cursor-pointer inline-flex items-center gap-2.5">
-            <i class="fa-brands fa-whatsapp text-lg"></i>
-            <span>Share Digital Card</span>
-          </button>
+      <div class="flex flex-wrap items-center gap-4 pt-2">
+        <a href="#appointment" class="px-6 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-sm transition shadow-md inline-flex items-center gap-2.5">
+          <i class="fa-solid fa-calendar-check" aria-hidden="true"></i>
+          <span>Request an Appointment</span>
+        </a>
 
-          <a href="tel:9508481837" class="px-6 py-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-extrabold text-sm transition inline-flex items-center gap-2.5">
-            <i class="fa-solid fa-phone text-teal-700"></i>
-            <span>9508481837</span>
-          </a>
-        </div>
+        <a href="tel:+919508481837" class="px-6 py-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-extrabold text-sm transition inline-flex items-center gap-2.5">
+          <i class="fa-solid fa-phone text-teal-700" aria-hidden="true"></i>
+          <span>+91 95084 81837</span>
+        </a>
       </div>
-
-      <!-- Right Interactive Front / Back Visiting Card -->
-      <div class="lg:col-span-5 space-y-3">
-        <div class="flex items-center justify-between">
-          <span id="cardSideLabel" class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Front — Official Card</span>
-          <button type="button" onclick="toggleVisitingCardSide()" class="text-xs font-extrabold text-teal-700 hover:text-teal-600 bg-teal-50 hover:bg-teal-100 px-3.5 py-1.5 rounded-lg transition cursor-pointer inline-flex items-center gap-1.5">
-            <i class="fa-solid fa-rotate"></i>
-            <span>Flip to Back (Services)</span>
-          </button>
-        </div>
-
-        <!-- FRONT SIDE -->
-        <div id="cardFrontSide" onclick="toggleVisitingCardSide()" class="rounded-3xl bg-gradient-to-br from-slate-950 via-[#071226] to-[#0b1d3a] text-white p-7 sm:p-8 shadow-2xl border border-slate-800 space-y-6 cursor-pointer transition">
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-[11px] font-bold uppercase tracking-widest text-amber-300 bg-amber-400/10 border border-amber-300/25 px-3 py-1 rounded-md">
-              OFFICIAL CARD
-            </span>
-            <span class="text-xs font-semibold text-teal-300">Tap to Flip</span>
-          </div>
-
-          <div>
-            <h3 class="text-3xl font-black tracking-tight text-white leading-none">STEP UP</h3>
-            <p class="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-300 mt-1.5">PHYSIO AT HOME</p>
-            <p class="text-sm italic text-sky-200 mt-1.5">Move Better Live Stronger</p>
-          </div>
-
-          <div class="h-px bg-white/15"></div>
-
-          <div>
-            <p class="text-base sm:text-lg font-extrabold text-white">Dr. SHASHI BHUSHAN KUMAR (PT)</p>
-            <p class="text-xs font-bold uppercase tracking-wider text-sky-300 mt-0.5">B.P.T, M.P.T (NEURO)</p>
-          </div>
-
-          <div class="space-y-2 text-xs sm:text-sm text-slate-200">
-            <p class="flex items-center gap-2.5">
-              <i class="fa-solid fa-phone text-amber-300 w-4 text-center"></i>
-              <span>9508481837</span>
-            </p>
-            <p class="flex items-center gap-2.5">
-              <i class="fa-solid fa-envelope text-amber-300 w-4 text-center"></i>
-              <span class="break-all">bhushanshashiraj74@gmail.com</span>
-            </p>
-            <p class="flex items-center gap-2.5">
-              <i class="fa-solid fa-location-dot text-rose-400 w-4 text-center"></i>
-              <span>Noida, Delhi</span>
-            </p>
-          </div>
-        </div>
-
-        <!-- BACK SIDE (Hidden by default) -->
-        <div id="cardBackSide" onclick="toggleVisitingCardSide()" class="hidden rounded-3xl bg-white text-slate-900 p-7 sm:p-8 shadow-xl border border-slate-200 space-y-5 cursor-pointer transition">
-          <div class="flex items-center justify-between gap-3">
-            <h4 class="text-base sm:text-lg font-black uppercase tracking-wide text-[#0b1d3a]">OUR SERVICES</h4>
-            <span class="text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1 rounded-full">
-              Home Visit • Tap to Flip
-            </span>
-          </div>
-
-          <div class="h-0.5 bg-amber-400 w-full"></div>
-
-          <ul class="space-y-2 text-sm text-slate-700 font-medium">
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Neck Pain &amp; Back Pain</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Knee Pain &amp; Shoulder Pain</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Frozen Shoulder</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Postoperative Rehab (TKR, THR)</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Orthopaedic Rehabilitation</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Neurological Rehab (Stroke, Parkinsonism)</span></li>
-            <li class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full bg-blue-700 shrink-0"></span><span>Ergonomic Training &amp; Geriatric Care</span></li>
-          </ul>
-
-          <div class="pt-4 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm font-bold text-[#0b1d3a]">
-            <span>Expert Care</span>
-            <span class="text-teal-700">Better Mobility</span>
-          </div>
-        </div>
-      </div>
-
     </div>
   </div>
 </section>

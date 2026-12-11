@@ -699,183 +699,6 @@ function addPatientReview(e) {
   toggleReviewBox();
 }
 
-function toggleVisitingCardSide() {
-  const front = document.getElementById("cardFrontSide");
-  const back = document.getElementById("cardBackSide");
-  const label = document.getElementById("cardSideLabel");
-  if (!front || !back) return;
-
-  const isBackShowing = !back.classList.contains("hidden");
-  if (isBackShowing) {
-    back.classList.add("hidden");
-    front.classList.remove("hidden");
-    if (label) label.innerText = "Front — Official Card";
-  } else {
-    front.classList.add("hidden");
-    back.classList.remove("hidden");
-    if (label) label.innerText = "Back — Our Services";
-  }
-}
-
-function drawRoundedRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function generateVisitingCardBlob() {
-  return new Promise((resolve) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1600;
-    canvas.height = 900;
-    const ctx = canvas.getContext("2d");
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const lx = 70, ly = 110, lw = 690, lh = 680;
-    drawRoundedRect(ctx, lx, ly, lw, lh, 36);
-    const grad = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
-    grad.addColorStop(0, "#020617");
-    grad.addColorStop(0.55, "#071226");
-    grad.addColorStop(1, "#0b1d3a");
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    drawRoundedRect(ctx, lx + 55, ly + 55, 220, 46, 10);
-    ctx.fillStyle = "rgba(251, 191, 36, 0.14)";
-    ctx.fill();
-    ctx.fillStyle = "#fcd34d";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText("OFFICIAL CARD", lx + 82, ly + 85);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 58px sans-serif";
-    ctx.fillText("STEP UP", lx + 55, ly + 175);
-
-    ctx.fillStyle = "#fcd34d";
-    ctx.font = "800 22px sans-serif";
-    ctx.fillText("PHYSIO AT HOME", lx + 55, ly + 215);
-
-    ctx.fillStyle = "#bae6fd";
-    ctx.font = "italic 24px sans-serif";
-    ctx.fillText("Move Better Live Stronger", lx + 55, ly + 255);
-
-    ctx.fillStyle = "rgba(255,255,255,0.18)";
-    ctx.fillRect(lx + 55, ly + 295, lw - 110, 2);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 30px sans-serif";
-    ctx.fillText("Dr. SHASHI BHUSHAN KUMAR (PT)", lx + 55, ly + 355);
-
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 20px sans-serif";
-    ctx.fillText("B.P.T, M.P.T (NEURO)", lx + 55, ly + 392);
-
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "600 24px sans-serif";
-    ctx.fillText("📞  9508481837", lx + 55, ly + 475);
-    ctx.fillText("✉️  bhushanshashiraj74@gmail.com", lx + 55, ly + 525);
-    ctx.fillText("📍  Noida, Delhi", lx + 55, ly + 575);
-
-    const rx = 840, ry = 110, rw = 690, rh = 680;
-    drawRoundedRect(ctx, rx, ry, rw, rh, 36);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.stroke();
-
-    ctx.fillStyle = "#0b1d3a";
-    ctx.font = "900 30px sans-serif";
-    ctx.fillText("OUR SERVICES", rx + 55, ry + 82);
-
-    drawRoundedRect(ctx, rx + rw - 210, ry + 48, 155, 44, 22);
-    ctx.fillStyle = "#f0fdfa";
-    ctx.fill();
-    ctx.fillStyle = "#0f766e";
-    ctx.font = "bold 20px sans-serif";
-    ctx.fillText("Home Visit", rx + rw - 178, ry + 77);
-
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillRect(rx + 55, ry + 112, rw - 110, 4);
-
-    const services = [
-      "Neck Pain & Back Pain",
-      "Knee Pain & Shoulder Pain",
-      "Frozen Shoulder",
-      "Postoperative Rehab (TKR, THR)",
-      "Orthopaedic Rehabilitation",
-      "Neurological Rehab (Stroke, Parkinsonism)",
-      "Ergonomic Training & Geriatric Care"
-    ];
-
-    services.forEach((srv, i) => {
-      const yPos = ry + 172 + i * 56;
-      ctx.beginPath();
-      ctx.arc(rx + 66, yPos - 7, 7, 0, Math.PI * 2);
-      ctx.fillStyle = "#1d4ed8";
-      ctx.fill();
-
-      ctx.fillStyle = "#1e293b";
-      ctx.font = "600 24px sans-serif";
-      ctx.fillText(srv, rx + 92, yPos);
-    });
-
-    ctx.fillStyle = "#0b1d3a";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText("Expert Care", rx + 55, ry + rh - 52);
-
-    ctx.fillStyle = "#0f766e";
-    ctx.fillText("Better Mobility", rx + rw - 215, ry + rh - 52);
-
-    canvas.toBlob((blob) => resolve(blob), "image/png");
-  });
-}
-
-async function shareVisitingCard() {
-  const cardText =
-    "*STEP UP PHYSIO AT HOME*\n" +
-    "_Move Better Live Stronger_\n\n" +
-    "*Dr. SHASHI BHUSHAN KUMAR (PT)*\n" +
-    "B.P.T, M.P.T (NEURO)\n\n" +
-    "📞 Call/WhatsApp: 9508481837\n" +
-    "✉️ Email: bhushanshashiraj74@gmail.com\n" +
-    "📍 Location: Noida, Delhi\n\n" +
-    "*OUR SERVICES (Home Visit):*\n" +
-    "• Neck Pain & Back Pain\n" +
-    "• Knee Pain & Shoulder Pain\n" +
-    "• Frozen Shoulder\n" +
-    "• Postoperative Rehab (TKR, THR)\n" +
-    "• Orthopaedic Rehabilitation\n" +
-    "• Neurological Rehab (Stroke, Parkinsonism)\n" +
-    "• Ergonomic Training & Geriatric Care\n\n" +
-    "Expert Care | Better Mobility";
-
-  const blob = await generateVisitingCardBlob();
-  if (blob && navigator.share) {
-    try {
-      const file = new File([blob], "Step-Up-Physio-Visiting-Card.png", { type: "image/png" });
-      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: "Step Up Physio At Home — Visiting Card",
-          text: cardText,
-          files: [file]
-        });
-        return;
-      }
-    } catch (err) {
-      // Fallback to WhatsApp share below
-    }
-  }
-
-  window.open(`https://wa.me/?text=${encodeURIComponent(cardText)}`, "_blank");
-}
-
 // 5. Appointment request handler (pending clinic approval)
 async function handleAppointmentSubmit(e) {
   e.preventDefault();
@@ -909,7 +732,7 @@ async function handleAppointmentSubmit(e) {
 
   const problemSummary = selectedProblems.join(", ");
   const submitBtn = e.target.querySelector('button[type="submit"]');
-  const originalBtnText = submitBtn ? submitBtn.innerText : "Book a Home Visit on WhatsApp";
+  const originalBtnText = submitBtn ? submitBtn.innerText : "Request Appointment";
 
   const name = document.getElementById("patientName").value.trim();
   const phone = document.getElementById("patientPhone").value.trim();
@@ -926,7 +749,6 @@ async function handleAppointmentSubmit(e) {
   const date = document.getElementById("patientDate").value;
   const slotSelect = document.getElementById("patientSlot");
   const slot = slotSelect.value;
-  const slotLabel = slotSelect.selectedOptions.length ? slotSelect.selectedOptions[0].textContent : slot;
   const painDuration = document.getElementById("painDuration").value;
   const painLevel = document.getElementById("painLevel").value;
   const location = document.getElementById("patientLocation").value.trim();
@@ -971,13 +793,6 @@ async function handleAppointmentSubmit(e) {
     plan
   };
 
-  const whatsappText =
-    `Hello Dr. Shashi Bhushan Kumar, I submitted a home physiotherapy appointment request from Step Up Physio At Home.\n\n` +
-    `👤 Name: ${name}\n📞 Phone: ${phone}\n🩺 Condition(s): ${problemSummary}\n` +
-    `${painDuration ? `🕒 Concern duration: ${painDuration}\n` : ""}${painLevel ? `📊 Pain level: ${painLevel}\n` : ""}` +
-    `📅 Date: ${date}\n⏰ Time Slot: ${slotLabel}\n📍 Address: ${location}\n` +
-    `🗺️ Google Maps Navigation Link: ${gpsLink}\n💼 Plan: ${plan}\n\nPlease confirm or decline this pending request.`;
-  const whatsappUrl = `https://wa.me/919508481837?text=${encodeURIComponent(whatsappText)}`;
   const bookingFeedback = document.getElementById("bookingStatus");
   if (!APPOINTMENT_API_URL) {
     if (bookingFeedback) {
@@ -987,7 +802,6 @@ async function handleAppointmentSubmit(e) {
     return;
   }
 
-  const whatsappWindow = window.open("about:blank", "_blank");
   if (submitBtn) {
     submitBtn.innerText = "Checking the schedule...";
     submitBtn.disabled = true;
@@ -1004,7 +818,6 @@ async function handleAppointmentSubmit(e) {
     });
 
     if (!result || !result.ok) {
-      if (whatsappWindow) whatsappWindow.close();
       if (bookingFeedback) {
         bookingFeedback.textContent = result && result.error
           ? result.error
@@ -1016,23 +829,10 @@ async function handleAppointmentSubmit(e) {
       return;
     }
 
-    if (whatsappWindow) {
-      whatsappWindow.opener = null;
-      whatsappWindow.location.href = whatsappUrl;
-    }
     if (bookingFeedback) {
       bookingFeedback.textContent = result.notificationSent === false
-        ? `Your request is pending in the clinic's schedule, but the admin email alert failed. Please call the clinic to confirm they received it. We will email you when a decision is made. Request ID: ${result.bookingId || "saved"}.`
-        : "Your request is pending in the clinic's schedule. We will email you when the clinic confirms, declines, cancels, or cannot confirm it. WhatsApp is open—press Send to message the clinic. Your appointment is not confirmed yet.";
-      if (!whatsappWindow) {
-        const link = document.createElement("a");
-        link.href = whatsappUrl;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.className = "underline font-bold ml-1";
-        link.textContent = "Open WhatsApp";
-        bookingFeedback.append(" ", link);
-      }
+        ? `Your appointment request was received, but the clinic's email alert could not be sent. Please call the clinic to confirm they received it. Your appointment is not confirmed yet. Request ID: ${result.bookingId || "saved"}.`
+        : "Appointment request received. Your selected time is held for up to 60 minutes while the clinic reviews it. Please wait for a confirmation email. Your appointment is not confirmed until the clinic approves it.";
     }
 
     e.target.reset();
@@ -1055,7 +855,6 @@ async function handleAppointmentSubmit(e) {
     if (gpsInput) gpsInput.value = "";
   } catch (error) {
     console.error("Booking request failed:", error);
-    if (whatsappWindow) whatsappWindow.close();
     if (bookingFeedback) {
       bookingFeedback.textContent = "We couldn't reach the clinic schedule. Your request was not confirmed; please try again or call the clinic.";
     }
