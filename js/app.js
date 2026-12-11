@@ -279,7 +279,12 @@ function initBookingStatus() {
   const details = document.getElementById("bookingStatusDetails");
   const submitButton = form.querySelector('button[type="submit"]');
   const queryBookingId = new URLSearchParams(window.location.search).get("bookingId");
-  if (bookingIdInput && queryBookingId) bookingIdInput.value = queryBookingId;
+  const emailField = emailInput && emailInput.closest("div");
+  if (bookingIdInput && queryBookingId) {
+    bookingIdInput.value = queryBookingId;
+    if (emailInput) emailInput.required = false;
+    if (emailField) emailField.classList.add("hidden");
+  }
   const localized = (key, fallback) => window.stepUpText
     ? window.stepUpText(key, undefined, fallback)
     : fallback;
@@ -298,8 +303,7 @@ function initBookingStatus() {
   };
   document.addEventListener("stepup-language-change", renderStatusCopy);
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const checkStatus = async () => {
     if (!statusMessage || !details || !bookingIdInput || !emailInput) return;
 
     details.classList.add("hidden");
@@ -349,7 +353,14 @@ function initBookingStatus() {
     } finally {
       if (submitButton) submitButton.disabled = false;
     }
+  };
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await checkStatus();
   });
+
+  if (queryBookingId && bookingIdInput && bookingIdInput.checkValidity()) checkStatus();
 }
 
 function buildGoogleCalendarLink(booking) {

@@ -397,8 +397,8 @@ function lookupBookingStatus_(input) {
   const bookingId = cleanText_(input && input.bookingId, 50).toLowerCase();
   const email = cleanText_(input && input.email, 254).toLowerCase();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-    throw new Error("Enter the booking reference and the email address used for the request.");
+      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))) {
+    throw new Error("Enter a valid booking reference and, if requested, the email address used for the request.");
   }
 
   const lock = LockService.getScriptLock();
@@ -412,7 +412,7 @@ function lookupBookingStatus_(input) {
       const rows = sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length).getValues();
       for (const row of rows) {
         if (String(row[BOOKING_ID_INDEX] || "").toLowerCase() !== bookingId) continue;
-        if (String(row[EMAIL_INDEX] || "").trim().toLowerCase() !== email) {
+        if (email && String(row[EMAIL_INDEX] || "").trim().toLowerCase() !== email) {
           return { ok: true, found: false };
         }
         return {
