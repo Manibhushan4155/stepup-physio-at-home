@@ -33,6 +33,25 @@ This uses Google's generic no-reply address, not a custom website/domain email. 
 
 To move booking management to `stepupphysioathome@gmail.com`, first share the existing spreadsheet with that account, then use Google Drive's **Share → Transfer ownership** flow while signed in to the current owner. After the new account accepts ownership, sign in as the new owner, update `ADMIN_EMAIL` above, and deploy a new web-app version using **Execute as: Me**. Confirm `SPREADSHEET_ID` still points to the existing booking spreadsheet, and verify the sheet, installed triggers, and a test request before removing the old account's access. Do not copy/delete the old spreadsheet until the new deployment is verified.
 
+## Optional: WhatsApp notification to the clinic
+
+The booking backend can send the clinic/admin a WhatsApp Cloud API template message when a new request is saved. It sends only the booking reference, requested date, and time; patient contact, address, and health details stay out of WhatsApp. Email notification remains the fallback.
+
+Before enabling it, set up a Meta developer app with the WhatsApp product, register the sending business phone number, and create an **approved Utility** message template in WhatsApp Manager. The template must have exactly three body placeholders in this order: booking reference (`{{1}}`), requested date (`{{2}}`), and time (`{{3}}`). For example: “New Step Up Physio booking request. Reference: {{1}}. Date: {{2}}. Time: {{3}}. Please review it in the appointment spreadsheet.” The configured admin recipient must be able to receive WhatsApp messages from the registered sending number.
+
+In the bound Apps Script project, open **Project Settings → Script Properties** and add these properties. Never put the access token in website files, GitHub, or a chat message.
+
+| Property | Value |
+| --- | --- |
+| `WHATSAPP_ACCESS_TOKEN` | Meta-issued access token with WhatsApp messaging permission |
+| `WHATSAPP_PHONE_NUMBER_ID` | Numeric Phone Number ID for the registered sending number (not the displayed phone number) |
+| `WHATSAPP_ADMIN_PHONE` | Admin recipient number in international format using digits only, e.g. `919876543210` |
+| `WHATSAPP_TEMPLATE_NAME` | Exact approved Utility template name |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | Exact template language code, e.g. `en_US` |
+| `WHATSAPP_GRAPH_API_VERSION` | A currently supported Meta Graph API version, e.g. `vXX.0` replaced with the version shown in Meta's current documentation |
+
+Save the properties, then deploy a new Apps Script web-app version. Until all six properties are configured, no WhatsApp message is attempted and booking requests continue to work with the admin email notification. After setup, submit one test booking and check the Apps Script execution log and the admin phone. Meta may charge for template messages according to its current pricing.
+
 ## 3. Connect the website
 
 Put the deployed `/exec` URL in `js/config.js` as `window.STEPUP_APPOINTMENT_API_URL`. Do not put an administrator password or Google credentials in that file. Then rebuild and deploy the website. Do not publish the website with the URL blank; online slot requests remain disabled until this setup is complete.
@@ -47,7 +66,8 @@ For an existing web app deployment, select **Deploy → Manage deployments**, ed
 - To cancel an already-confirmed appointment, change its status to `CANCELLED` in `Confirmed Appointments`; the record stays there for reference and the slot is released.
 - The patient receives an email when the request is confirmed, declined, cancelled, cannot be confirmed because the time was taken, or expires. Confirmed emails include an optional Google Calendar link. If an email cannot be sent, the admin receives an alert to contact the patient.
 - Patient emails use the display name **Step Up Physio At Home**. Configure `PATIENT_EMAIL_NO_REPLY=true` only for Google Workspace; see the sender limitation above.
+- If WhatsApp Cloud API is configured, one Utility template notification is sent to the clinic/admin for each new request; booking failures do not block saving the request.
 - If no decision is made within 60 minutes, the time trigger releases the slot within about five minutes.
-- The website does not send automated WhatsApp messages.
+- WhatsApp patient messages are not sent by this integration.
 
 The installed status-edit and expiry triggers use the same script lock as booking requests. The status-edit trigger blocks moving expired requests or requests whose time has already been taken, and emails the admin to review the conflict.

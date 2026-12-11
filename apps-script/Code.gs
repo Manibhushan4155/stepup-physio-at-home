@@ -259,6 +259,7 @@ function doPost(event) {
       result = reserveAppointment_(payload);
       if (result.ok) {
         result.notificationSent = notifyAdmin_(result.booking);
+        result.whatsappNotification = notifyAdminWhatsApp_(result.booking);
         result.bookingId = result.booking.id;
         delete result.booking;
       }
@@ -506,6 +507,65 @@ function notifyAdmin_(booking) {
   } catch (error) {
     console.error("Admin notification failed: " + safeMessage_(error));
     return false;
+  }
+}
+
+function notifyAdminWhatsApp_(booking) {
+  const properties = PropertiesService.getScriptProperties();
+  const accessToken = properties.getProperty("WHATSAPP_ACCESS_TOKEN");
+  const phoneNumberId = properties.getProperty("WHATSAPP_PHONE_NUMBER_ID");
+  const adminPhone = properties.getProperty("WHATSAPP_ADMIN_PHONE");
+  const templateName = properties.getProperty("WHATSAPP_TEMPLATE_NAME");
+  const templateLanguage = properties.getProperty("WHATSAPP_TEMPLATE_LANGUAGE");
+  const graphApiVersion = properties.getProperty("WHATSAPP_GRAPH_API_VERSION");
+  if (!accessToken || !phoneNumberId || !adminPhone || !templateName || !templateLanguage || !graphApiVersion) {
+    return { configured: false, sent: false };
+  }
+  if (!/^\d+$/.test(phoneNumberId) ||
+      !/^\d{10,15}$/.test(adminPhone) ||
+      !/^[a-z0-9_]{1,128}$/.test(templateName) ||
+      !/^[a-z]{2}_[A-Z]{2}$/.test(templateLanguage) ||
+      !/^v\d+\.\d+$/.test(graphApiVersion)) {
+    console.error("WhatsApp notification configuration is invalid; check the WhatsApp Script Properties.");
+    return { configured: true, sent: false };
+  }
+
+  const payload = {
+    messaging_product: "whatsapp",
+    to: adminPhone,
+    type: "template",
+    template: {
+      name: templateName,
+      language: { code: templateLanguage },
+      components: [{
+        type: "body",
+        parameters: [
+          { type: "text", text: booking.id },
+          { type: "text", text: booking.date },
+          { type: "text", text: booking.slot }
+        ]
+      }]
+    }
+  };
+  const url = "https://graph.facebook.com/" + graphApiVersion + "/" + phoneNumberId + "/messages";
+  try {
+    const response = UrlFetchApp.fetch(url, {
+      method: "post",
+      contentType: "application/json",
+      headers: { Authorization: "Bearer " + accessToken },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    const responseCode = response.getResponseCode();
+    if (responseCode < 200 || responseCode >= 300) {
+      console.error("WhatsApp notification failed (HTTP " + responseCode + "): " +
+        response.getContentText().slice(0, 300));
+      return { configured: true, sent: false };
+    }
+    return { configured: true, sent: true };
+  } catch (error) {
+    console.error("WhatsApp notification request failed: " + safeMessage_(error));
+    return { configured: true, sent: false };
   }
 }
 
