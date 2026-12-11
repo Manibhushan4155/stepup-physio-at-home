@@ -37,6 +37,7 @@ async function loadSections() {
   // Sections load hone ke baad Map aur 5-Image Sliders initialize karein
   initInteractiveMap();
   initCardSliders();
+  initPainChecker();
   const dateInput = document.getElementById("patientDate");
   if (dateInput) dateInput.min = localDateString();
 }
@@ -271,6 +272,92 @@ function detectCurrentLocation() {
     },
     { enableHighAccuracy: true, timeout: 10000 }
   );
+}
+
+// 4. Pain Area Recommendation Checker
+let recommendedProblemValue = "";
+
+const painRecommendations = {
+  neck: {
+    title: "Orthopaedic Rehabilitation",
+    text: "Usually suitable for neck pain, back pain, stiffness and posture-related musculoskeletal problems.",
+    problemValue: "Neck Pain & Back Pain"
+  },
+  knee: {
+    title: "Orthopaedic Rehabilitation",
+    text: "Usually suitable for knee pain, joint stiffness, arthritis and mobility problems.",
+    problemValue: "Orthopaedic Rehabilitation"
+  },
+  shoulder: {
+    title: "Frozen Shoulder & Joint Care",
+    text: "Usually suitable for shoulder stiffness, restricted movement or frozen shoulder.",
+    problemValue: "Frozen Shoulder"
+  },
+  "post-surgery": {
+    title: "Post-Surgical Rehabilitation",
+    text: "Usually suitable for TKR, THR, fracture or other orthopaedic surgery recovery.",
+    problemValue: "Postoperative Rehab (TKR, THR)"
+  },
+  neurological: {
+    title: "Neurological Rehabilitation",
+    text: "Usually suitable for stroke, Parkinsonism, weakness, balance problems or neurological recovery.",
+    problemValue: "Neurological Rehab (Stroke, Parkinsonism)"
+  },
+  mobility: {
+    title: "Ergonomic Training & Geriatric Care",
+    text: "Usually suitable for posture correction, work ergonomics, aging-related weakness and fall prevention.",
+    problemValue: "Ergonomic Training & Geriatric Care"
+  }
+};
+
+function initPainChecker() {
+  document.querySelectorAll(".pain-area-button").forEach((button) => {
+    button.addEventListener("click", () => showPainRecommendation(button.dataset.painArea));
+  });
+}
+
+function showPainRecommendation(area) {
+  const recommendation = painRecommendations[area];
+  if (!recommendation) return;
+
+  recommendedProblemValue = recommendation.problemValue;
+
+  document.querySelectorAll(".pain-area-button").forEach((button) => {
+    const isSelected = button.dataset.painArea === area;
+    button.classList.toggle("border-teal-600", isSelected);
+    button.classList.toggle("bg-teal-50", isSelected);
+    button.classList.toggle("text-teal-800", isSelected);
+  });
+
+  const titleEl = document.getElementById("painRecommendationTitle");
+  const textEl = document.getElementById("painRecommendationText");
+  const panelEl = document.getElementById("painRecommendation");
+  if (titleEl) titleEl.textContent = recommendation.title;
+  if (textEl) textEl.textContent = recommendation.text;
+  if (panelEl) panelEl.classList.remove("hidden");
+}
+
+function bookRecommendedService() {
+  if (!recommendedProblemValue) return;
+
+  document.querySelectorAll('input[name="problemOption"]').forEach((checkbox) => {
+    checkbox.checked = checkbox.value === recommendedProblemValue;
+  });
+
+  const otherCheck = document.getElementById("otherProblemCheck");
+  const otherBox = document.getElementById("otherProblemBox");
+  const otherInput = document.getElementById("otherProblemText");
+  if (otherCheck) otherCheck.checked = false;
+  if (otherBox) otherBox.classList.add("hidden");
+  if (otherInput) {
+    otherInput.required = false;
+    otherInput.value = "";
+  }
+
+  const appointment = document.getElementById("appointment");
+  if (appointment) {
+    appointment.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 // 4. Reviews & Visiting Card Functions
