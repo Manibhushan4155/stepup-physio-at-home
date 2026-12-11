@@ -712,9 +712,8 @@ function initCardSliders() {
       dot.type = "button";
       dot.setAttribute("aria-label", `Show image ${idx + 1}`);
       if (idx === 0) dot.setAttribute("aria-current", "true");
-      dot.className = `h-2 rounded-full transition-all cursor-pointer ${
-        idx === 0 ? "w-4 bg-white" : "w-2 bg-white/50"
-      }`;
+      dot.className = "h-10 w-8 flex items-center justify-center rounded-full cursor-pointer";
+      dot.innerHTML = `<span class="block h-2 rounded-full transition-all ${idx === 0 ? "w-4 bg-white" : "w-2 bg-white/50"}"></span>`;
       dot.addEventListener("click", () => goToSlide(idx));
       dotsBox.appendChild(dot);
     });
@@ -725,7 +724,10 @@ function initCardSliders() {
       imgs[current].classList.remove("opacity-100");
       imgs[current].classList.add("opacity-0");
       if (dots[current]) {
-        dots[current].className = "w-2 h-2 rounded-full transition-all bg-white/50 cursor-pointer";
+        const dotIndicator = dots[current].querySelector("span");
+        if (dotIndicator) {
+          dotIndicator.className = "block w-2 h-2 rounded-full transition-all bg-white/50";
+        }
         dots[current].removeAttribute("aria-current");
       }
 
@@ -734,7 +736,10 @@ function initCardSliders() {
       imgs[current].classList.remove("opacity-0");
       imgs[current].classList.add("opacity-100");
       if (dots[current]) {
-        dots[current].className = "w-4 h-2 rounded-full transition-all bg-white cursor-pointer";
+        const dotIndicator = dots[current].querySelector("span");
+        if (dotIndicator) {
+          dotIndicator.className = "block w-4 h-2 rounded-full transition-all bg-white";
+        }
         dots[current].setAttribute("aria-current", "true");
       }
     }
