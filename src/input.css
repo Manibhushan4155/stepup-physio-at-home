@@ -10,6 +10,10 @@ html {
   scroll-behavior: smooth;
 }
 
+:target {
+  scroll-margin-top: 6rem;
+}
+
 #mapPicker {
   z-index: 10;
 }

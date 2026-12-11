@@ -98,6 +98,7 @@ For appointment spreadsheet setup and admin procedures, use the [Apps Script gui
 |   \-- specialities.html
 +-- src/
 |   \-- input.css
++-- services.html
 +-- .gitignore
 +-- build.mjs
 +-- CONTRIBUTING.md
@@ -118,6 +119,7 @@ For appointment spreadsheet setup and admin procedures, use the [Apps Script gui
 | --- | --- |
 | `sections/` | Source HTML fragments for the navigation, hero, about, services, pricing, reviews, FAQs, appointment form, and footer. |
 | `areas/` | Separate service-area pages for Delhi and Noida. |
+| `services.html` | Detailed guide to the six home-visit service categories. |
 | `images/` | Images grouped by physiotherapy service category. |
 | `js/app.js` | Loads page sections during development and handles the booking form, availability lookup, map, and other interactive features. |
 | `js/config.js` | Public Google Apps Script appointment API URL; never put credentials here. |
