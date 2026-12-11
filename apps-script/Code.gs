@@ -480,7 +480,7 @@ function expirePendingRows_(sheet, rows, now) {
 
 function notifyAdmin_(booking) {
   const properties = PropertiesService.getScriptProperties();
-  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "bhushanshashiraj74@gmail.com";
+  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "stepupphysioathome@gmail.com";
   if (!adminEmail) return false;
   try {
     const sheetUrl = SpreadsheetApp.openById(properties.getProperty("SPREADSHEET_ID")).getUrl();
@@ -740,7 +740,7 @@ function googleCalendarUrl_(booking) {
 
 function sendAdminStatusAlert_(message) {
   const properties = PropertiesService.getScriptProperties();
-  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "bhushanshashiraj74@gmail.com";
+  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "stepupphysioathome@gmail.com";
   if (!adminEmail) return;
   try {
     MailApp.sendEmail({

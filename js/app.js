@@ -842,7 +842,7 @@ function addPatientReview(e) {
 
   const subject = encodeURIComponent("Patient review for Step Up Physio At Home");
   const body = encodeURIComponent(`Name: ${name}\nCondition and city: ${condition}\nRating: ${stars}/5\n\nReview:\n${text}`);
-  window.location.href = `mailto:bhushanshashiraj74@gmail.com?subject=${subject}&body=${body}`;
+  window.location.href = `mailto:stepupphysioathome@gmail.com?subject=${subject}&body=${body}`;
   e.target.reset();
   toggleReviewBox();
 }

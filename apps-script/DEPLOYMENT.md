@@ -9,7 +9,7 @@ The website's static frontend cannot safely reserve a slot by reading a private 
 3. Replace the editor's `Code.gs` contents with [`Code.gs`](./Code.gs), then save.
 4. In **Project Settings**, set the time zone to `Asia/Kolkata`.
 5. Select and run `setupAppointmentsSheet`. It prepares `Appointment Requests` and `Confirmed Appointments`, applies filters and status colors, installs the status-edit and five-minute expiry triggers, and removes the `All Details` tab. Review and approve the Sheets, email, and trigger permissions.
-6. The booking alert defaults to `bhushanshashiraj74@gmail.com`. If the administrator uses a different address, set `ADMIN_EMAIL` in **Project Settings → Script properties**.
+6. The booking alert defaults to `stepupphysioathome@gmail.com`. In **Project Settings → Script properties**, add or update `ADMIN_EMAIL` to this address to replace any previously saved admin address.
 
 Running setup permanently deletes the `All Details` tab and all data in it, as requested. Existing `Appointment Requests` and `Confirmed Appointments` tabs are upgraded by adding a blank `Patient Email` column; their current rows are preserved. Do not delete those tabs or share the spreadsheet publicly.
 
@@ -29,7 +29,9 @@ Patient email is sent by Apps Script, not by the static website. By default, the
 3. Set the property name to `PATIENT_EMAIL_NO_REPLY` and its value to `true`, then save.
 4. Save the script and deploy a **New version** of the web app.
 
-This uses Google's generic no-reply address, not a custom website/domain email. It discourages replies but cannot remove the recipient's Reply button. A custom `noreply@your-domain` address requires a verified email provider; a static website alone cannot send authenticated mail.
+This uses Google's generic no-reply address, not a custom website/domain email. It discourages replies but cannot remove the recipient's Reply button. The requested `stepupphysioathome@gmail.com` address is a personal Gmail address, so it cannot use this no-reply option. Leave `PATIENT_EMAIL_NO_REPLY` unset or set it to `false` for that account. A custom `noreply@your-domain` address requires a verified email provider; a static website alone cannot send authenticated mail.
+
+To move booking management to `stepupphysioathome@gmail.com`, first share the existing spreadsheet with that account, then use Google Drive's **Share → Transfer ownership** flow while signed in to the current owner. After the new account accepts ownership, sign in as the new owner, update `ADMIN_EMAIL` above, and deploy a new web-app version using **Execute as: Me**. Confirm `SPREADSHEET_ID` still points to the existing booking spreadsheet, and verify the sheet, installed triggers, and a test request before removing the old account's access. Do not copy/delete the old spreadsheet until the new deployment is verified.
 
 ## 3. Connect the website
 
