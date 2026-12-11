@@ -22,7 +22,14 @@ Running setup permanently deletes the `All Details` tab and all data in it, as r
 
 The public endpoint exposes busy time slots, accepts validated booking requests, and supports a limited status lookup. Opening the private status link checks the random booking ID automatically and returns only status, date and time. If checking manually, the patient must enter both the booking ID and the email used for the request. Anyone with the private link can see these limited details, so patients should not share it. After submitting, the patient sees the booking ID and status link on the page. The patient is emailed only after a booking decision; each decision email includes the appointment details and status link. New bookings go to `Appointment Requests` as `PENDING`. Pending rows hold a slot for 60 minutes; a five-minute time trigger marks expired rows `EXPIRED`, leaves them in `Appointment Requests`, and releases the slot. A status lookup also checks for an elapsed hold.
 
-Patient email is sent by Apps Script, not by the static website. By default, the sender is the Google account that owns/runs the script, displayed as **Step Up Physio At Home**. To use Google's generic no-reply sender, set the Script property `PATIENT_EMAIL_NO_REPLY` to `true` only when the script runs under a Google Workspace account. This option is unavailable to personal Gmail accounts and discourages replies; it cannot disable the recipient's Reply button. To send from a custom `noreply@your-domain` address, the current script must be integrated with a verified email provider; the static website alone cannot send authenticated mail.
+Patient email is sent by Apps Script, not by the static website. By default, the sender is the Google account that owns/runs the script, displayed as **Step Up Physio At Home**. To use Google's generic no-reply sender:
+
+1. Make sure the web app runs as a Google Workspace account; personal Gmail accounts do not support this option.
+2. In Apps Script, open **Project Settings → Script Properties → Add script property**.
+3. Set the property name to `PATIENT_EMAIL_NO_REPLY` and its value to `true`, then save.
+4. Save the script and deploy a **New version** of the web app.
+
+This uses Google's generic no-reply address, not a custom website/domain email. It discourages replies but cannot remove the recipient's Reply button. A custom `noreply@your-domain` address requires a verified email provider; a static website alone cannot send authenticated mail.
 
 ## 3. Connect the website
 
