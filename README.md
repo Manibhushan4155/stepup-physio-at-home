@@ -56,17 +56,81 @@ Before opening a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md) and run `
 
 For appointment spreadsheet setup and admin procedures, use the [Apps Script guide](apps-script/DEPLOYMENT.md). For security-sensitive reports, see [SECURITY.md](SECURITY.md). Do not post patient or booking details in public issues or pull requests.
 
-## Project layout
+## Folder structure
 
-| Path | Purpose |
+```text
+.
++-- .github/
+|   +-- ISSUE_TEMPLATE/
+|   |   +-- bug_report.yml
+|   |   \-- feature_request.yml
+|   +-- PULL_REQUEST_TEMPLATE.md
+|   \-- workflows/
+|       \-- build.yml
++-- apps-script/
+|   +-- Code.gs
+|   \-- DEPLOYMENT.md
++-- areas/
+|   +-- delhi.html
+|   \-- noida.html
++-- images/
+|   +-- Cupping & Manual Therapy/
+|   +-- Ergonomic Training/
+|   +-- Geriatric Physiotherapy/
+|   +-- Neurological Rehab/
+|   +-- Orthopaedic Rehab/
+|   \-- Post-Surgical Rehab/
++-- js/
+|   +-- app.js
+|   \-- config.js
++-- sections/
+|   +-- about.html
+|   +-- appointment.html
+|   +-- faq.html
+|   +-- footer.html
+|   +-- health-support.html
+|   +-- hero.html
+|   +-- navbar.html
+|   +-- pricing.html
+|   +-- process.html
+|   +-- progress-tracker.html
+|   +-- reviews.html
+|   \-- specialities.html
++-- src/
+|   \-- input.css
++-- .gitignore
++-- build.mjs
++-- CONTRIBUTING.md
++-- index.html
++-- package.json
++-- package-lock.json
++-- privacy.html
++-- README.md
++-- SECURITY.md
++-- sitemap.xml
++-- tailwind.config.cjs
+\-- vercel.json
+```
+
+### What the main folders contain
+
+| Path | Details |
 | --- | --- |
-| `index.html` | Main page shell and SEO metadata |
-| `sections/` | Modular website sections included in the production build |
-| `js/app.js` | Page behavior, schedule lookup, and appointment submission |
-| `js/config.js` | Public appointment API URL |
-| `apps-script/Code.gs` | Google Apps Script appointment backend |
-| `apps-script/DEPLOYMENT.md` | Backend setup and clinic admin guide |
-| `.github/workflows/build.yml` | Pull request and main-branch build check |
-| `build.mjs` | Static-site build script |
-| `privacy.html` | Website privacy notice |
-| `vercel.json` | Vercel build and output configuration |
+| `sections/` | Source HTML fragments for the navigation, hero, about, services, pricing, reviews, FAQs, appointment form, and footer. |
+| `areas/` | Separate service-area pages for Delhi and Noida. |
+| `images/` | Images grouped by physiotherapy service category. |
+| `js/app.js` | Loads page sections during development and handles the booking form, availability lookup, map, and other interactive features. |
+| `js/config.js` | Public Google Apps Script appointment API URL; never put credentials here. |
+| `src/input.css` | Tailwind CSS input file used to generate the production stylesheet. |
+| `apps-script/Code.gs` | Appointment backend: slot availability, request holds, sheet updates, and email notifications. |
+| `apps-script/DEPLOYMENT.md` | Instructions for deploying the backend and managing appointment statuses. |
+| `.github/` | Build workflow, issue forms, and pull request checklist. |
+| `dist/` | Generated production website output; ignored by Git and recreated by `npm run build`. |
+| `node_modules/` | Installed npm dependencies; ignored by Git. |
+
+### Build flow
+
+1. `index.html` provides the page shell and section placeholders.
+2. `build.mjs` inserts the files from `sections/` into those placeholders and copies static assets into `dist/`.
+3. The `build` npm script compiles `src/input.css` with Tailwind into `dist/assets/css/site.css`.
+4. Vercel publishes `dist/` according to `vercel.json`.
