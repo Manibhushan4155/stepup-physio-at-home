@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Check Booking Status | Step Up Physio At Home</title>
+  <meta name="description" content="Check the status of your Step Up Physio At Home appointment request.">
+  <link rel="canonical" href="https://stepup-physio-at-home.vercel.app/booking-status.html">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:bg-white focus:p-3">Skip to main content</a>
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-3xl items-center justify-between px-4 py-5 sm:px-6">
+      <a href="index.html" class="font-extrabold text-teal-700 underline underline-offset-4">Step Up Physio At Home</a>
+      <div class="flex items-center gap-2">
+        <button type="button" data-language-button="en" onclick="setStepUpLanguage('en')" class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold" aria-pressed="false">English</button>
+        <button type="button" data-language-button="hi" onclick="setStepUpLanguage('hi')" class="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold" aria-pressed="false">हिंदी</button>
+        <a href="index.html#appointment" data-i18n="status.requestVisit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-bold text-white hover:bg-teal-800">Request a visit</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
+    <section class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9">
+      <p class="text-xs font-extrabold uppercase tracking-wider text-teal-700">Appointment help · बुकिंग सहायता</p>
+      <h1 data-i18n="status.title" class="mt-2 text-3xl font-extrabold text-slate-950 sm:text-4xl">Check your booking status</h1>
+      <p data-i18n="status.intro" class="mt-3 leading-relaxed text-slate-600">Enter the booking ID from your email and the same email address you used for the request. We only show the status, date, and time for a matching booking.</p>
+
+      <form id="bookingStatusLookupForm" class="mt-7 space-y-5">
+        <div>
+          <label for="bookingReference" data-i18n="status.id" class="mb-2 block text-sm font-bold text-slate-800">Booking ID · बुकिंग आईडी</label>
+          <input id="bookingReference" name="bookingReference" type="text" required maxlength="50" autocomplete="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 px-4 py-3 font-mono text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+        </div>
+        <div>
+          <label for="statusEmail" data-i18n="status.email" class="mb-2 block text-sm font-bold text-slate-800">Email used for the request · अनुरोध में दिया ईमेल</label>
+          <input id="statusEmail" name="statusEmail" type="email" required maxlength="254" autocomplete="email" class="w-full rounded-xl border border-slate-300 px-4 py-3 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+        </div>
+        <button type="submit" data-i18n="status.submit" class="w-full rounded-xl bg-teal-700 px-5 py-3 font-extrabold text-white transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-wait disabled:opacity-60">Check status · स्थिति देखें</button>
+      </form>
+
+      <p id="statusLookupMessage" class="mt-5 hidden rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="status" aria-live="polite"></p>
+
+      <div id="bookingStatusDetails" class="mt-5 hidden rounded-2xl border border-teal-200 bg-teal-50 p-5" aria-live="polite">
+        <h2 data-i18n="status.result" class="text-lg font-extrabold text-teal-950">Booking update · बुकिंग की स्थिति</h2>
+        <p id="bookingStatusValue" class="mt-2 leading-relaxed text-teal-950"></p>
+        <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt data-i18n="status.date" class="font-bold text-slate-600">Date · तारीख</dt>
+            <dd id="bookingDateValue" class="mt-1 text-slate-900"></dd>
+          </div>
+          <div>
+            <dt data-i18n="status.time" class="font-bold text-slate-600">Time · समय</dt>
+            <dd id="bookingTimeValue" class="mt-1 text-slate-900"></dd>
+          </div>
+        </dl>
+        <a id="statusCalendarLink" data-i18n="status.calendar" href="#" target="_blank" rel="noopener noreferrer" class="mt-5 hidden inline-flex rounded-xl bg-teal-700 px-4 py-3 text-sm font-extrabold text-white hover:bg-teal-800">Add confirmed visit to Google Calendar</a>
+      </div>
+
+      <p class="mt-6 text-xs leading-relaxed text-slate-500"><span data-i18n="status.privacy">For privacy, this page does not display your name, health details, phone number, or address. If you need help, call</span> <a href="tel:+919508481837" class="font-bold text-teal-700 underline">+91 95084 81837</a>.</p>
+    </section>
+  </main>
+
+  <script src="js/config.js" defer></script>
+  <script src="js/language.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Appointment schedule backend setup
 
-The website's static frontend cannot safely reserve a slot by reading a private Google Sheet directly. This Apps Script provides the availability check, atomic slot hold, admin request email, and patient status emails.
+The website's static frontend cannot safely reserve a slot by reading a private Google Sheet directly. This Apps Script provides the availability check, atomic slot hold, automatic expiry, minimal booking-status lookup, admin request email, and patient status emails.
 
 ## 1. Add the script to the clinic spreadsheet
 
@@ -8,7 +8,7 @@ The website's static frontend cannot safely reserve a slot by reading a private 
 2. Select **Extensions → Apps Script**.
 3. Replace the editor's `Code.gs` contents with [`Code.gs`](./Code.gs), then save.
 4. In **Project Settings**, set the time zone to `Asia/Kolkata`.
-5. Select and run `setupAppointmentsSheet`. It prepares `Appointment Requests` and `Confirmed Appointments`, and removes the `All Details` tab. Review and approve the Sheets, email, and trigger permissions.
+5. Select and run `setupAppointmentsSheet`. It prepares `Appointment Requests` and `Confirmed Appointments`, applies filters and status colors, installs the status-edit and five-minute expiry triggers, and removes the `All Details` tab. Review and approve the Sheets, email, and trigger permissions.
 6. The booking alert defaults to `bhushanshashiraj74@gmail.com`. If the administrator uses a different address, set `ADMIN_EMAIL` in **Project Settings → Script properties**.
 
 Running setup permanently deletes the `All Details` tab and all data in it, as requested. Existing `Appointment Requests` and `Confirmed Appointments` tabs are upgraded by adding a blank `Patient Email` column; their current rows are preserved. Do not delete those tabs or share the spreadsheet publicly.
@@ -20,7 +20,7 @@ Running setup permanently deletes the `All Details` tab and all data in it, as r
 3. Set **Who has access** to **Anyone** so the public website can request availability and bookings.
 4. Deploy, approve the requested permissions, and copy the web app URL ending in `/exec`.
 
-The public endpoint only exposes which time slots are busy and accepts validated booking requests. The booking form requires the patient's email so the clinic can send decision updates. New bookings go to `Appointment Requests` as `PENDING`. Pending rows hold a slot for 60 minutes; after expiry, the next availability check marks the row `EXPIRED`, leaves it in `Appointment Requests`, releases the slot, and emails the patient.
+The public endpoint exposes busy time slots, accepts validated booking requests, and supports a limited status lookup. The status lookup requires both the random booking ID and the patient's email; it returns only status, date and time. The booking form requires the patient's email so the clinic can send a receipt and decision updates. New bookings go to `Appointment Requests` as `PENDING`. Pending rows hold a slot for 60 minutes; a five-minute time trigger marks expired rows `EXPIRED`, leaves them in `Appointment Requests`, releases the slot, and emails the patient. A status lookup also checks for an elapsed hold.
 
 ## 3. Connect the website
 
@@ -30,12 +30,12 @@ For an existing web app deployment, select **Deploy → Manage deployments**, ed
 
 ## Admin workflow
 
-- New booking requests are saved in `Appointment Requests` as `PENDING` and trigger an email containing the patient contact and requested time.
+- New booking requests are saved in `Appointment Requests` as `PENDING` and trigger an admin email. The patient receives a receipt email with the booking ID and private status-check link.
 - Change a request's status to `CONFIRMED` to move it to `Confirmed Appointments`; it is removed from `Appointment Requests` and its hold-expiry value is cleared.
 - Requests marked `DECLINED`, `CANCELLED`, `EXPIRED`, or `CONFLICT` stay in `Appointment Requests` with that status. Declined, cancelled, and expired requests release the slot.
 - To cancel an already-confirmed appointment, change its status to `CANCELLED` in `Confirmed Appointments`; the record stays there for reference and the slot is released.
-- The patient receives an email when the request is confirmed, declined, cancelled, cannot be confirmed because the time was taken, or expires. If an email cannot be sent, the admin receives an alert to contact the patient.
-- If no decision is made within 60 minutes, the slot becomes available again on the next availability check.
+- The patient receives an email when the request is confirmed, declined, cancelled, cannot be confirmed because the time was taken, or expires. Confirmed emails include an optional Google Calendar link. If an email cannot be sent, the admin receives an alert to contact the patient.
+- If no decision is made within 60 minutes, the time trigger releases the slot within about five minutes.
 - The website does not send automated WhatsApp messages.
 
-The installed status-edit trigger uses the same script lock as booking requests. It blocks moving expired requests or requests whose time has already been taken, and emails the admin to review the conflict.
+The installed status-edit and expiry triggers use the same script lock as booking requests. The status-edit trigger blocks moving expired requests or requests whose time has already been taken, and emails the admin to review the conflict.

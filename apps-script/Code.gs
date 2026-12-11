@@ -59,6 +59,8 @@ function setupAppointmentsSheet() {
     );
     const legacyMaster = spreadsheet.getSheetByName(LEGACY_MASTER_SHEET_NAME);
     if (legacyMaster) spreadsheet.deleteSheet(legacyMaster);
+    formatAppointmentSheet_(requestsSheet, APPOINTMENT_HEADERS, false);
+    formatAppointmentSheet_(confirmedSheet, CONFIRMED_HEADERS, true);
 
     const statusRule = SpreadsheetApp.newDataValidation()
       .requireValueInList(APPOINTMENT_STATUSES, true)
@@ -80,7 +82,94 @@ function setupAppointmentsSheet() {
         .onEdit()
         .create();
     }
+    const hasExpiryTrigger = ScriptApp.getProjectTriggers().some((trigger) =>
+      trigger.getHandlerFunction() === "expirePendingAppointmentRequests"
+    );
+    if (!hasExpiryTrigger) {
+      ScriptApp.newTrigger("expirePendingAppointmentRequests")
+        .timeBased()
+        .everyMinutes(5)
+        .create();
+    }
     return "Appointment Requests and Confirmed Appointments tabs are ready; the All Details tab was removed.";
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
+  const widths = {
+    "Booking ID": 180,
+    "Created At": 155,
+    "Patient Name": 160,
+    "Phone": 130,
+    "Patient Email": 220,
+    "Condition / Service": 220,
+    "Concern Duration": 145,
+    "Pain Level": 110,
+    "Appointment Date": 120,
+    "Slot Key": 120,
+    "Time Slot": 160,
+    "Home Address": 280,
+    "Map Link": 110,
+    "Plan": 180,
+    "Status": 125,
+    "Hold Expires At": 165,
+    "Confirmed At": 165
+  };
+  const headerRange = sheet.getRange(1, 1, 1, headers.length);
+  headerRange
+    .setBackground("#0f766e")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setWrap(true);
+  sheet.setFrozenRows(1);
+  headers.forEach((header, index) => sheet.setColumnWidth(index + 1, widths[header] || 140));
+  ["Created At", "Hold Expires At", "Confirmed At"].forEach((header) => {
+    const column = headers.indexOf(header) + 1;
+    if (column > 0) sheet.getRange(2, column, sheet.getMaxRows() - 1, 1).setNumberFormat("yyyy-mm-dd hh:mm");
+  });
+  const appointmentDateColumn = headers.indexOf("Appointment Date") + 1;
+  if (appointmentDateColumn > 0) {
+    sheet.getRange(2, appointmentDateColumn, sheet.getMaxRows() - 1, 1).setNumberFormat("yyyy-mm-dd");
+  }
+  ["Condition / Service", "Home Address", "Plan"].forEach((header) => {
+    const column = headers.indexOf(header) + 1;
+    if (column > 0) sheet.getRange(2, column, sheet.getMaxRows() - 1, 1).setWrap(true);
+  });
+  const statusColumn = headers.indexOf("Status") + 1;
+  sheet.getRange(1, statusColumn).setNote(isConfirmedSheet
+    ? "Confirmed appointments remain on this tab. Change to CANCELLED only when the visit is cancelled."
+    : "Set a pending request to CONFIRMED, DECLINED, or CANCELLED. Pending holds expire automatically after 60 minutes.");
+  if (!sheet.getFilter()) {
+    sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).createFilter();
+  }
+  const statusRange = sheet.getRange(2, statusColumn, sheet.getMaxRows() - 1, 1);
+  const statusColors = [
+    ["PENDING", "#fef3c7", "#92400e"],
+    ["CONFIRMED", "#dcfce7", "#166534"],
+    ["DECLINED", "#fee2e2", "#991b1b"],
+    ["CANCELLED", "#e2e8f0", "#334155"],
+    ["EXPIRED", "#f1f5f9", "#475569"],
+    ["CONFLICT", "#ffedd5", "#9a3412"]
+  ];
+  const rules = statusColors
+    .filter(([status]) => !isConfirmedSheet || status === "CONFIRMED" || status === "CANCELLED")
+    .map(([status, background, color]) => SpreadsheetApp.newConditionalFormatRule()
+      .whenTextEqualTo(status)
+      .setBackground(background)
+      .setFontColor(color)
+      .setRanges([statusRange])
+      .build());
+  if (sheet.getConditionalFormatRules().length === 0) sheet.setConditionalFormatRules(rules);
+}
+
+function expirePendingAppointmentRequests() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheets = getAppointmentSheets_();
+    expirePendingRows_(sheets.requests, readAppointments_(sheets.requests), new Date());
   } finally {
     lock.releaseLock();
   }
@@ -159,15 +248,26 @@ function doGet(event) {
 function doPost(event) {
   const parameters = event && event.parameter ? event.parameter : {};
   const requestId = String(parameters.requestId || "");
+  const action = String(parameters.action || "booking");
   let result;
   try {
-    if (parameters.website) throw new Error("Invalid request.");
-    const booking = JSON.parse(String(parameters.payload || "{}"));
-    result = reserveAppointment_(booking);
-    if (result.ok) {
-      result.notificationSent = notifyAdmin_(result.booking);
-      result.bookingId = result.booking.id;
-      delete result.booking;
+    const payload = JSON.parse(String(parameters.payload || "{}"));
+    if (action === "status") {
+      result = lookupBookingStatus_(payload);
+    } else if (action === "booking") {
+      if (parameters.website) throw new Error("Invalid request.");
+      result = reserveAppointment_(payload);
+      if (result.ok) {
+        result.notificationSent = notifyAdmin_(result.booking);
+        result.patientNotificationSent = notifyPatient_(result.booking, "PENDING");
+        if (!result.patientNotificationSent) {
+          sendAdminStatusAlert_("A new request was saved, but its receipt email could not be sent. Please contact the patient directly.");
+        }
+        result.bookingId = result.booking.id;
+        delete result.booking;
+      }
+    } else {
+      throw new Error("Unsupported action.");
     }
   } catch (error) {
     result = { ok: false, error: safeMessage_(error) };
@@ -224,6 +324,7 @@ function reserveAppointment_(input) {
         email: booking.email,
         date: booking.date,
         slot: slot[1],
+        slotKey: booking.slotKey,
         expiresAt: expiresAt.toISOString()
       }
     };
@@ -290,6 +391,44 @@ function getAppointmentSheets_() {
   return { requests: requests, confirmed: confirmed };
 }
 
+function lookupBookingStatus_(input) {
+  const bookingId = cleanText_(input && input.bookingId, 50).toLowerCase();
+  const email = cleanText_(input && input.email, 254).toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    throw new Error("Enter the booking reference and the email address used for the request.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheets = getAppointmentSheets_();
+    expirePendingRows_(sheets.requests, readAppointments_(sheets.requests), new Date());
+    for (const sheet of [sheets.requests, sheets.confirmed]) {
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) continue;
+      const rows = sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length).getValues();
+      for (const row of rows) {
+        if (String(row[BOOKING_ID_INDEX] || "").toLowerCase() !== bookingId) continue;
+        if (String(row[EMAIL_INDEX] || "").trim().toLowerCase() !== email) {
+          return { ok: true, found: false };
+        }
+        return {
+          ok: true,
+          found: true,
+          status: String(row[STATUS_INDEX] || "").toUpperCase(),
+          date: dateCellString_(row[DATE_INDEX]),
+          slot: String(row[SLOT_LABEL_INDEX] || ""),
+          slotKey: String(row[SLOT_KEY_INDEX] || "")
+        };
+      }
+    }
+    return { ok: true, found: false };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function readAppointments_(sheet) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
@@ -349,6 +488,7 @@ function notifyAdmin_(booking) {
       body: [
         "A new appointment request is waiting for your decision.",
         "",
+        "Booking ID: " + booking.id,
         "Patient: " + booking.name,
         "Phone: " + booking.phone,
         "Patient email: " + booking.email,
@@ -499,36 +639,49 @@ function bookingFromRow_(rowValues) {
     name: String(rowValues[2] || ""),
     email: String(rowValues[EMAIL_INDEX] || ""),
     date: dateCellString_(rowValues[DATE_INDEX]),
-    slot: String(rowValues[SLOT_LABEL_INDEX] || "")
+    slot: String(rowValues[SLOT_LABEL_INDEX] || ""),
+    slotKey: String(rowValues[SLOT_KEY_INDEX] || "")
   };
 }
 
 function notifyPatient_(booking, status) {
   const messages = {
+    PENDING: {
+      subject: "We received your physiotherapy appointment request",
+      body: "The clinic has received your request. Your selected time is held for up to 60 minutes while the clinic reviews it. This is not a confirmed appointment.",
+      bodyHindi: "क्लिनिक को आपका अनुरोध मिल गया है। समीक्षा के दौरान चुना गया समय अधिकतम 60 मिनट तक रोका जाएगा। यह अभी पक्की अपॉइंटमेंट नहीं है।"
+    },
     CONFIRMED: {
       subject: "Your physiotherapy appointment is confirmed",
-      body: "The clinic has confirmed your home physiotherapy appointment."
+      body: "The clinic has confirmed your home physiotherapy appointment.",
+      bodyHindi: "क्लिनिक ने आपकी घर पर फिजियोथेरेपी अपॉइंटमेंट पक्की कर दी है।"
     },
     DECLINED: {
       subject: "Update on your physiotherapy appointment request",
-      body: "The clinic could not approve your appointment request. Please contact the clinic if you would like to choose another time."
+      body: "The clinic could not approve your appointment request. Please contact the clinic if you would like to choose another time.",
+      bodyHindi: "क्लिनिक आपका अपॉइंटमेंट अनुरोध स्वीकार नहीं कर सका। दूसरा समय चुनने के लिए क्लिनिक से संपर्क करें।"
     },
     CONFLICT: {
       subject: "Update: your appointment time could not be confirmed",
-      body: "Your requested time is no longer available, so the clinic could not confirm this appointment. Please contact the clinic to choose another time."
+      body: "Your requested time is no longer available, so the clinic could not confirm this appointment. Please contact the clinic to choose another time.",
+      bodyHindi: "आपका चुना हुआ समय अब उपलब्ध नहीं है, इसलिए क्लिनिक अपॉइंटमेंट पक्की नहीं कर सका। दूसरा समय चुनने के लिए क्लिनिक से संपर्क करें।"
     },
     CANCELLED: {
       subject: "Your physiotherapy appointment was cancelled",
-      body: "Your home physiotherapy appointment has been cancelled. Please contact the clinic if you need help rescheduling."
+      body: "Your home physiotherapy appointment has been cancelled. Please contact the clinic if you need help rescheduling.",
+      bodyHindi: "आपकी घर पर फिजियोथेरेपी अपॉइंटमेंट रद्द कर दी गई है। नया समय लेने के लिए क्लिनिक से संपर्क करें।"
     },
     EXPIRED: {
       subject: "Your physiotherapy appointment request expired",
-      body: "The clinic did not confirm your request within the 60-minute hold period. Please submit a new request to choose an available time."
+      body: "The clinic did not confirm your request within the 60-minute hold period. Please submit a new request to choose an available time.",
+      bodyHindi: "क्लिनिक ने 60 मिनट की अवधि में अनुरोध की पुष्टि नहीं की। उपलब्ध समय चुनने के लिए नया अनुरोध भेजें।"
     }
   };
   const message = messages[status];
   if (!message || !booking.email) return false;
   try {
+    const statusUrl = bookingStatusUrl_(booking.id);
+    const calendarUrl = status === "CONFIRMED" ? googleCalendarUrl_(booking) : "";
     MailApp.sendEmail({
       to: booking.email,
       subject: message.subject,
@@ -536,18 +689,44 @@ function notifyPatient_(booking, status) {
         "Hello " + booking.name + ",",
         "",
         message.body,
+        message.bodyHindi,
         "",
-        "Requested date: " + booking.date,
-        "Requested time: " + booking.slot,
+        "Booking ID / बुकिंग ID: " + booking.id,
+        "Requested date / तारीख: " + booking.date,
+        "Requested time / समय: " + booking.slot,
+        "",
+        "Check your booking status / बुकिंग स्थिति देखें: " + statusUrl,
+        calendarUrl ? "Add to Google Calendar / कैलेंडर में जोड़ें: " + calendarUrl : "",
         "",
         "Step Up Physio At Home"
-      ].join("\n")
+      ].filter((line) => line !== "").join("\n")
     });
     return true;
   } catch (error) {
     console.error("Patient status email failed: " + safeMessage_(error));
     return false;
   }
+}
+
+function bookingStatusUrl_(bookingId) {
+  return "https://stepup-physio-at-home.vercel.app/booking-status.html?bookingId=" +
+    encodeURIComponent(bookingId);
+}
+
+function googleCalendarUrl_(booking) {
+  const slot = String(booking.slotKey || "").split("-");
+  if (slot.length !== 2 || !/^\d{2}:\d{2}$/.test(slot[0]) || !/^\d{2}:\d{2}$/.test(slot[1])) {
+    return "";
+  }
+  const formatDateTime = (time) => booking.date.replace(/-/g, "") + "T" + time.replace(":", "") + "00";
+  const query = [
+    ["action", "TEMPLATE"],
+    ["text", "Physiotherapy appointment - Step Up Physio At Home"],
+    ["dates", formatDateTime(slot[0]) + "/" + formatDateTime(slot[1])],
+    ["details", "Booking reference: " + booking.id],
+    ["ctz", "Asia/Kolkata"]
+  ].map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value)).join("&");
+  return "https://calendar.google.com/calendar/render?" + query;
 }
 
 function sendAdminStatusAlert_(message) {

@@ -1,5 +1,9 @@
 const APPOINTMENT_API_URL = window.STEPUP_APPOINTMENT_API_URL || "";
 
+function bookingText(key, fallback, values) {
+  return window.stepUpText ? window.stepUpText(key, values, fallback) : fallback;
+}
+
 // 1. Saare modular HTML sections ko index.html me load karne ka function
 async function loadSections() {
   const sections = [
@@ -36,6 +40,7 @@ async function loadSections() {
     }
   }));
 
+  if (window.applyStepUpLanguage) window.applyStepUpLanguage(document);
   // Load the map library only when the booking map is close to the viewport.
   initLazyInteractiveMap();
   initCardSliders();
@@ -50,7 +55,13 @@ async function loadSections() {
 }
 
 // Page load hote hi sections link karein
-window.addEventListener("DOMContentLoaded", loadSections);
+window.addEventListener("DOMContentLoaded", () => {
+  if (document.getElementById("bookingStatusLookupForm")) {
+    initBookingStatus();
+    return;
+  }
+  loadSections();
+});
 
 function localDateString() {
   const now = new Date();
@@ -65,13 +76,13 @@ function initConnectivityStatus() {
   const updateStatus = () => {
     if (!navigator.onLine) {
       statusEl.dataset.wasOffline = "true";
-      statusEl.textContent = "You are offline. Booking needs an internet connection; your form details will stay on this page.";
+      statusEl.textContent = bookingText("booking.offline", "You are offline. Booking needs an internet connection; your form details will stay on this page.");
       statusEl.classList.remove("hidden");
       return;
     }
 
     if (statusEl.dataset.wasOffline === "true") {
-      statusEl.textContent = "Connection restored. You can continue your booking.";
+      statusEl.textContent = bookingText("booking.online", "Connection restored. You can continue your booking.");
       statusEl.classList.remove("hidden");
       statusEl.dataset.wasOffline = "false";
       window.setTimeout(() => statusEl.classList.add("hidden"), 5000);
@@ -96,11 +107,18 @@ function initBookingSchedule() {
 
   if (!APPOINTMENT_API_URL) {
     slotSelect.disabled = true;
-    statusEl.textContent = "Online slot requests are temporarily unavailable while the clinic schedule is being connected. Please call the clinic.";
+    statusEl.textContent = bookingText("booking.scheduleUnavailable", "Online slot requests are temporarily unavailable while the clinic schedule is being connected. Please call the clinic.");
     return;
   }
 
   dateInput.addEventListener("change", () => refreshAvailableSlots(dateInput.value));
+  document.addEventListener("stepup-language-change", () => {
+    if (dateInput.value) {
+      refreshAvailableSlots(dateInput.value);
+    } else {
+      statusEl.textContent = bookingText("booking.chooseDate", "Choose a date to check available times.");
+    }
+  });
 }
 
 let availabilityRequestSequence = 0;
@@ -145,35 +163,39 @@ async function refreshAvailableSlots(date) {
 
   const requestSequence = ++availabilityRequestSequence;
   slotSelect.disabled = true;
-  slotSelect.replaceChildren(new Option("Checking available times...", ""));
-  statusEl.textContent = "Checking the schedule...";
+  slotSelect.replaceChildren(new Option(bookingText("booking.checking", "Checking available times..."), ""));
+  statusEl.textContent = bookingText("booking.checking", "Checking the schedule...");
 
   if (!date) {
-    slotSelect.replaceChildren(new Option("Select a date first", ""));
-    statusEl.textContent = "Choose a date to check available times.";
+    slotSelect.replaceChildren(new Option(bookingText("booking.slotFirst", "Select a date first"), ""));
+    statusEl.textContent = bookingText("booking.chooseDate", "Choose a date to check available times.");
     return;
   }
 
   try {
     const slots = await requestAvailableSlots(date);
     if (requestSequence !== availabilityRequestSequence) return;
-    slotSelect.replaceChildren(new Option("Select an available time", ""));
+    slotSelect.replaceChildren(new Option(bookingText("booking.slotSelect", "Select an available time"), ""));
     slots.forEach((slot) => {
       slotSelect.add(new Option(slot.label, slot.value));
     });
     slotSelect.disabled = slots.length === 0;
     statusEl.textContent = slots.length
-      ? `${slots.length} time ${slots.length === 1 ? "slot is" : "slots are"} available. A request holds a selected time for up to 60 minutes pending clinic approval.`
-      : "No times are available on this date. Please choose another date or call the clinic.";
+      ? bookingText(
+        "booking.available",
+        `${slots.length} time ${slots.length === 1 ? "slot is" : "slots are"} available. A request holds a selected time for up to 60 minutes pending clinic approval.`,
+        slots.length
+      )
+      : bookingText("booking.noneAvailable", "No times are available on this date. Please choose another date or call the clinic.");
   } catch (error) {
     if (requestSequence !== availabilityRequestSequence) return;
-    slotSelect.replaceChildren(new Option("Availability unavailable", ""));
-    statusEl.textContent = "We couldn't check the schedule. Please try again or call the clinic.";
+    slotSelect.replaceChildren(new Option(bookingText("booking.availabilityError", "Availability unavailable"), ""));
+    statusEl.textContent = bookingText("booking.availabilityError", "We couldn't check the schedule. Please try again or call the clinic.");
     console.error("Schedule availability failed:", error);
   }
 }
 
-function submitAppointmentRequest(booking) {
+function submitAppointmentRequest(booking, action = "booking") {
   return new Promise((resolve, reject) => {
     if (!APPOINTMENT_API_URL) {
       reject(new Error("The clinic schedule has not been connected yet."));
@@ -195,6 +217,7 @@ function submitAppointmentRequest(booking) {
     form.target = frameName;
     form.hidden = true;
     [
+      ["action", action],
       ["requestId", requestId],
       ["payload", JSON.stringify(booking)],
       ["website", ""]
@@ -227,6 +250,103 @@ function submitAppointmentRequest(booking) {
     window.addEventListener("message", handleMessage);
     form.submit();
   });
+}
+
+function initBookingStatus() {
+  const form = document.getElementById("bookingStatusLookupForm");
+  if (!form) return;
+
+  const bookingIdInput = document.getElementById("bookingReference");
+  const emailInput = document.getElementById("statusEmail");
+  const statusMessage = document.getElementById("statusLookupMessage");
+  const details = document.getElementById("bookingStatusDetails");
+  const submitButton = form.querySelector('button[type="submit"]');
+  const queryBookingId = new URLSearchParams(window.location.search).get("bookingId");
+  if (bookingIdInput && queryBookingId) bookingIdInput.value = queryBookingId;
+  const localized = (key, fallback) => window.stepUpText
+    ? window.stepUpText(key, undefined, fallback)
+    : fallback;
+  const statusCopy = {
+    PENDING: ["status.pending", "Your request is waiting for the clinic's review. It is not confirmed yet."],
+    CONFIRMED: ["status.confirmed", "Your appointment is confirmed by the clinic."],
+    DECLINED: ["status.declined", "The clinic could not approve this request. Contact the clinic if you need help choosing another time."],
+    CANCELLED: ["status.cancelled", "This appointment has been cancelled. Contact the clinic if you need help rescheduling."],
+    EXPIRED: ["status.expired", "The request hold expired before confirmation. Please submit a new request to choose an available time."],
+    CONFLICT: ["status.conflict", "This time could not be confirmed because it was no longer available."]
+  };
+  const renderStatusCopy = () => {
+    if (!details || !details.dataset.status) return;
+    const copy = statusCopy[details.dataset.status] || ["status.unknown", "The clinic has updated this booking. Contact the clinic if you need help."];
+    document.getElementById("bookingStatusValue").textContent = localized(copy[0], copy[1]);
+  };
+  document.addEventListener("stepup-language-change", renderStatusCopy);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!statusMessage || !details || !bookingIdInput || !emailInput) return;
+
+    details.classList.add("hidden");
+    statusMessage.textContent = localized("status.loading", "Checking your booking...");
+    statusMessage.classList.remove("hidden");
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+      const result = await submitAppointmentRequest({
+        bookingId: bookingIdInput.value.trim(),
+        email: emailInput.value.trim()
+      }, "status");
+      if (!result || !result.ok) {
+        statusMessage.textContent = result && result.code === "SLOT_UNAVAILABLE"
+          ? localized("status.slotUnavailable", "That time is no longer available. Submit a new request to choose another time.")
+          : localized(
+            "status.error",
+            result && result.error ? result.error : "We couldn't check the booking. Please verify the details and try again."
+          );
+        return;
+      }
+      if (!result.found) {
+        statusMessage.textContent = localized("status.notFound", "We couldn't find a matching booking. Check the booking ID and the email used for the request.");
+        return;
+      }
+
+      details.dataset.status = result.status;
+      renderStatusCopy();
+      document.getElementById("bookingDateValue").textContent = result.date;
+      document.getElementById("bookingTimeValue").textContent = result.slot;
+      details.classList.remove("hidden");
+      statusMessage.classList.add("hidden");
+
+      const calendarLink = document.getElementById("statusCalendarLink");
+      const calendarUrl = result.status === "CONFIRMED"
+        ? buildGoogleCalendarLink({ ...result, bookingId: bookingIdInput.value.trim() })
+        : "";
+      if (calendarLink && calendarUrl) {
+        calendarLink.href = calendarUrl;
+        calendarLink.classList.remove("hidden");
+      } else if (calendarLink) {
+        calendarLink.classList.add("hidden");
+      }
+    } catch (error) {
+      console.error("Booking status lookup failed:", error);
+      statusMessage.textContent = localized("status.error", "We couldn't reach the clinic schedule. Please try again or call the clinic.");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
+  });
+}
+
+function buildGoogleCalendarLink(booking) {
+  const slot = String(booking.slotKey || "").split("-");
+  if (slot.length !== 2 || !/^\d{2}:\d{2}$/.test(slot[0]) || !/^\d{2}:\d{2}$/.test(slot[1])) return "";
+  const formatDateTime = (time) => booking.date.replace(/-/g, "") + "T" + time.replace(":", "") + "00";
+  const query = [
+    ["action", "TEMPLATE"],
+    ["text", "Physiotherapy appointment - Step Up Physio At Home"],
+    ["dates", formatDateTime(slot[0]) + "/" + formatDateTime(slot[1])],
+    ["details", "Booking reference: " + (booking.bookingId || "")],
+    ["ctz", "Asia/Kolkata"]
+  ].map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value)).join("&");
+  return "https://calendar.google.com/calendar/render?" + query;
 }
 
 function initRecoveryTracker() {
@@ -707,7 +827,7 @@ async function handleAppointmentSubmit(e) {
     const statusEl = document.getElementById("bookingStatus");
     if (statusEl) {
       statusEl.classList.remove("hidden");
-      statusEl.textContent = "You are offline. Your details remain in the form; reconnect before requesting the visit.";
+      statusEl.textContent = bookingText("booking.offline", "You are offline. Your details remain in the form; reconnect before requesting the visit.");
     }
     return;
   }
@@ -726,13 +846,14 @@ async function handleAppointmentSubmit(e) {
   }
 
   if (selectedProblems.length === 0) {
-    alert("Please select at least one service/condition or specify under 'Other'.");
+    alert(bookingText("booking.chooseProblem", "Please select at least one service/condition or specify under 'Other'."));
     return;
   }
 
   const problemSummary = selectedProblems.join(", ");
   const submitBtn = e.target.querySelector('button[type="submit"]');
-  const originalBtnText = submitBtn ? submitBtn.innerText : "Request Appointment";
+  const submitBtnLabel = submitBtn && submitBtn.querySelector('[data-i18n="booking.submit"]');
+  const originalBtnText = submitBtnLabel ? submitBtnLabel.textContent : "Request Appointment";
 
   const name = document.getElementById("patientName").value.trim();
   const phone = document.getElementById("patientPhone").value.trim();
@@ -741,7 +862,7 @@ async function handleAppointmentSubmit(e) {
   const normalizedPhone = compactPhone.replace(/^\+91/, "").replace(/^91(?=[0-9]{10}$)/, "");
   if (!/^[6-9][0-9]{9}$/.test(normalizedPhone)) {
     const phoneInput = document.getElementById("patientPhone");
-    phoneInput.setCustomValidity("Enter a valid 10-digit Indian mobile number, optionally starting with +91.");
+    phoneInput.setCustomValidity(bookingText("booking.phoneError", "Enter a valid 10-digit Indian mobile number, optionally starting with +91."));
     phoneInput.reportValidity();
     phoneInput.setCustomValidity("");
     return;
@@ -773,7 +894,7 @@ async function handleAppointmentSubmit(e) {
   if (!slot) {
     const slotStatus = document.getElementById("slotAvailabilityStatus");
     if (slotStatus) {
-      slotStatus.textContent = "Choose an available time slot before requesting an appointment.";
+      slotStatus.textContent = bookingText("booking.selectSlot", "Choose an available time slot before requesting an appointment.");
     }
     document.getElementById("patientSlot").focus();
     return;
@@ -797,18 +918,18 @@ async function handleAppointmentSubmit(e) {
   if (!APPOINTMENT_API_URL) {
     if (bookingFeedback) {
       bookingFeedback.classList.remove("hidden");
-      bookingFeedback.textContent = "Online schedule requests are not connected yet. Please call the clinic to check availability.";
+      bookingFeedback.textContent = bookingText("booking.scheduleUnavailable", "Online schedule requests are not connected yet. Please call the clinic to check availability.");
     }
     return;
   }
 
   if (submitBtn) {
-    submitBtn.innerText = "Checking the schedule...";
+    if (submitBtnLabel) submitBtnLabel.textContent = bookingText("booking.checking", "Checking the schedule...");
     submitBtn.disabled = true;
   }
   if (bookingFeedback) {
     bookingFeedback.classList.remove("hidden");
-    bookingFeedback.textContent = "Checking availability and sending your request to the clinic...";
+    bookingFeedback.textContent = bookingText("booking.checking", "Checking availability and sending your request to the clinic...");
   }
 
   try {
@@ -819,9 +940,11 @@ async function handleAppointmentSubmit(e) {
 
     if (!result || !result.ok) {
       if (bookingFeedback) {
-        bookingFeedback.textContent = result && result.error
-          ? result.error
-          : "The request could not be processed. Please choose another time or call the clinic.";
+        bookingFeedback.textContent = result && result.code === "SLOT_UNAVAILABLE"
+          ? bookingText("booking.slotUnavailable", "That time was just requested by someone else. Choose another available time.")
+          : result && result.error
+            ? result.error
+            : "The request could not be processed. Please choose another time or call the clinic.";
       }
       if (result && result.code === "SLOT_UNAVAILABLE") {
         await refreshAvailableSlots(date);
@@ -830,9 +953,24 @@ async function handleAppointmentSubmit(e) {
     }
 
     if (bookingFeedback) {
-      bookingFeedback.textContent = result.notificationSent === false
-        ? `Your appointment request was received, but the clinic's email alert could not be sent. Please call the clinic to confirm they received it. Your appointment is not confirmed yet. Request ID: ${result.bookingId || "saved"}.`
-        : "Appointment request received. Your selected time is held for up to 60 minutes while the clinic reviews it. Please wait for a confirmation email. Your appointment is not confirmed until the clinic approves it.";
+      if (result.patientNotificationSent === false) {
+        bookingFeedback.textContent = bookingText(
+          "booking.patientEmailError",
+          `Your request was saved, but the receipt email could not be sent. Save booking ID ${result.bookingId || "provided"} and call the clinic.`,
+          result.bookingId
+        );
+      } else if (result.notificationSent === false) {
+        bookingFeedback.textContent = bookingText(
+          "booking.receivedEmailError",
+          `Your appointment request was received, but the clinic's email alert could not be sent. Please call the clinic to confirm they received it. Your appointment is not confirmed yet. Request ID: ${result.bookingId || "saved"}.`,
+          result.bookingId
+        );
+      } else {
+        bookingFeedback.textContent = bookingText(
+          "booking.received",
+          "Appointment request received. Your selected time is held for up to 60 minutes while the clinic reviews it. Please wait for a confirmation email. Your appointment is not confirmed until the clinic approves it."
+        );
+      }
     }
 
     e.target.reset();
@@ -840,11 +978,11 @@ async function handleAppointmentSubmit(e) {
     const slotSelect = document.getElementById("patientSlot");
     if (dateInput) dateInput.min = localDateString();
     if (slotSelect) {
-      slotSelect.replaceChildren(new Option("Select a date first", ""));
+      slotSelect.replaceChildren(new Option(bookingText("booking.slotFirst", "Select a date first"), ""));
       slotSelect.disabled = true;
     }
     const slotStatus = document.getElementById("slotAvailabilityStatus");
-    if (slotStatus) slotStatus.textContent = "Choose a date to check available times.";
+    if (slotStatus) slotStatus.textContent = bookingText("booking.chooseDate", "Choose a date to check available times.");
 
     const otherBox = document.getElementById("otherProblemBox");
     const otherPlanBox = document.getElementById("otherPlanBox");
@@ -856,11 +994,11 @@ async function handleAppointmentSubmit(e) {
   } catch (error) {
     console.error("Booking request failed:", error);
     if (bookingFeedback) {
-      bookingFeedback.textContent = "We couldn't reach the clinic schedule. Your request was not confirmed; please try again or call the clinic.";
+      bookingFeedback.textContent = bookingText("booking.requestFailed", "We couldn't reach the clinic schedule. Your request was not confirmed; please try again or call the clinic.");
     }
   } finally {
     if (submitBtn) {
-      submitBtn.innerText = originalBtnText;
+      if (submitBtnLabel) submitBtnLabel.textContent = originalBtnText;
       submitBtn.disabled = false;
     }
   }

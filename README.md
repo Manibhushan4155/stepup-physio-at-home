@@ -73,6 +73,7 @@ For appointment spreadsheet setup and admin procedures, use the [Apps Script gui
 +-- areas/
 |   +-- delhi.html
 |   \-- noida.html
++-- booking-status.html
 +-- images/
 |   +-- Cupping & Manual Therapy/
 |   +-- Ergonomic Training/
@@ -82,7 +83,8 @@ For appointment spreadsheet setup and admin procedures, use the [Apps Script gui
 |   \-- Post-Surgical Rehab/
 +-- js/
 |   +-- app.js
-|   \-- config.js
+|   +-- config.js
+|   \-- language.js
 +-- sections/
 |   +-- about.html
 |   +-- appointment.html
@@ -119,12 +121,14 @@ For appointment spreadsheet setup and admin procedures, use the [Apps Script gui
 | --- | --- |
 | `sections/` | Source HTML fragments for the navigation, hero, about, services, pricing, reviews, FAQs, appointment form, and footer. |
 | `areas/` | Separate service-area pages for Delhi and Noida. |
-| `services.html` | Detailed guide to the six home-visit service categories. |
+| `services.html` | English/Hindi guide to the six home-visit service categories and visit preparation checklist. |
+| `booking-status.html` | English/Hindi, privacy-limited patient booking status lookup. |
 | `images/` | Images grouped by physiotherapy service category. |
-| `js/app.js` | Loads page sections during development and handles the booking form, availability lookup, map, and other interactive features. |
+| `js/app.js` | Loads page sections and handles booking, availability, private status lookup, map, and other interactive features. |
 | `js/config.js` | Public Google Apps Script appointment API URL; never put credentials here. |
+| `js/language.js` | Local English/Hindi translations for the booking flow, service guide, and status page. |
 | `src/input.css` | Tailwind CSS input file used to generate the production stylesheet. |
-| `apps-script/Code.gs` | Appointment backend: slot availability, request holds, sheet updates, and email notifications. |
+| `apps-script/Code.gs` | Appointment backend: slot holds, automatic expiry, status lookup, sheet views, and patient/admin emails. |
 | `apps-script/DEPLOYMENT.md` | Instructions for deploying the backend and managing appointment statuses. |
 | `.github/` | Build workflow, issue forms, and pull request checklist. |
 | `dist/` | Generated production website output; ignored by Git and recreated by `npm run build`. |

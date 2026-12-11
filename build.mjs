@@ -38,7 +38,7 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await mkdir(path.join(output, "assets", "css"), { recursive: true });
 await writeFile(path.join(output, "index.html"), html);
-await Promise.all(["images", "js", "robots.txt", "sitemap.xml", "privacy.html", "services.html", "areas"].map((item) =>
+await Promise.all(["images", "js", "robots.txt", "sitemap.xml", "privacy.html", "services.html", "booking-status.html", "areas"].map((item) =>
   cp(path.join(root, item), path.join(output, item), { recursive: true })
 ));
 console.log("Static site built in dist/");
