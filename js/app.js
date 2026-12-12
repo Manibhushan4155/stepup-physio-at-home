@@ -5,7 +5,7 @@ function bookingText(key, fallback, values) {
   return window.stepUpText ? window.stepUpText(key, values, fallback) : fallback;
 }
 
-function showBookingStatusLink(element, message, bookingId) {
+function showBookingStatusLink(element, message, bookingId, statusToken) {
   element.textContent = message;
   if (!bookingId) return;
 
@@ -16,6 +16,7 @@ function showBookingStatusLink(element, message, bookingId) {
   const link = document.createElement("a");
   const statusUrl = new URL("booking-status.html", window.location.href);
   statusUrl.searchParams.set("bookingId", bookingId);
+  if (statusToken) statusUrl.searchParams.set("statusToken", statusToken);
   link.href = statusUrl.toString();
   link.textContent = bookingText("booking.checkStatus", "Check booking status");
   link.className = "font-bold underline underline-offset-2";
@@ -335,12 +336,17 @@ function initBookingStatus() {
   const changeMessage = document.getElementById("statusChangeRequestMessage");
   const submitButton = form.querySelector('button[type="submit"]');
   const changeSubmitButton = changeForm && changeForm.querySelector('button[type="submit"]');
-  const queryBookingId = new URLSearchParams(window.location.search).get("bookingId");
+  const queryParameters = new URLSearchParams(window.location.search);
+  const queryBookingId = queryParameters.get("bookingId");
+  const queryStatusToken = queryParameters.get("statusToken");
   const emailField = emailInput && emailInput.closest("div");
   if (bookingIdInput && queryBookingId) {
     bookingIdInput.value = queryBookingId;
-    if (emailInput) emailInput.required = false;
-    if (emailField) emailField.classList.add("hidden");
+    const isLegacyPrivateLink = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(queryBookingId);
+    if (queryStatusToken || isLegacyPrivateLink) {
+      if (emailInput) emailInput.required = false;
+      if (emailField) emailField.classList.add("hidden");
+    }
   }
   const localized = (key, fallback) => window.stepUpText
     ? window.stepUpText(key, undefined, fallback)
@@ -385,7 +391,8 @@ function initBookingStatus() {
     try {
       const result = await submitAppointmentRequest({
         bookingId: bookingIdInput.value.trim(),
-        email: emailInput.value.trim()
+        email: emailInput.value.trim(),
+        statusToken: queryStatusToken || ""
       }, "status");
       if (!result || !result.ok) {
         statusMessage.textContent = result && result.code === "SLOT_UNAVAILABLE"
@@ -1301,7 +1308,8 @@ async function handleAppointmentSubmit(e) {
             "booking.bothEmailError",
             "Your request was saved, but neither email could be confirmed. Save your booking ID and call the clinic to verify it was received."
           ),
-          result.bookingId
+          result.bookingId,
+          result.bookingStatusToken
         );
       } else if (patientReceiptFailed) {
         showBookingStatusLink(
@@ -1310,7 +1318,8 @@ async function handleAppointmentSubmit(e) {
             "booking.receiptEmailError",
             "Your request was saved, but we couldn't confirm that a receipt email was sent. Save your booking ID and call the clinic if needed."
           ),
-          result.bookingId
+          result.bookingId,
+          result.bookingStatusToken
         );
       } else if (adminNotificationFailed) {
         showBookingStatusLink(
@@ -1319,7 +1328,8 @@ async function handleAppointmentSubmit(e) {
             "booking.receivedEmailError",
             "Your request was saved, but the clinic email alert could not be sent. Please call the clinic to confirm it was received."
           ),
-          result.bookingId
+          result.bookingId,
+          result.bookingStatusToken
         );
       } else {
         showBookingStatusLink(
@@ -1328,7 +1338,8 @@ async function handleAppointmentSubmit(e) {
             "booking.received",
             "Your request was sent to the clinic and a receipt email was sent. The selected time is held for up to 60 minutes. This is not an appointment confirmation; the clinic will email its decision."
           ),
-          result.bookingId
+          result.bookingId,
+          result.bookingStatusToken
         );
       }
     }

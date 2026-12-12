@@ -25,7 +25,7 @@ const APPOINTMENT_REMINDER_WINDOW_HOURS = 24;
 const APPOINTMENT_HEADERS = [
   "Booking ID", "Created At", "Patient Name", "Phone", "Patient Email", "Condition / Service",
   "Concern Duration", "Pain Level", "Appointment Date", "Slot Key", "Time Slot",
-  "Home Address", "Map Link", "Plan", "Status", "Hold Expires At"
+  "Home Address", "Map Link", "Plan", "Status", "Hold Expires At", "Status Token"
 ];
 const LEGACY_APPOINTMENT_HEADERS = [
   "Booking ID", "Created At", "Patient Name", "Phone", "Condition / Service",
@@ -41,6 +41,7 @@ const SLOT_LABEL_INDEX = APPOINTMENT_HEADERS.indexOf("Time Slot");
 const STATUS_INDEX = APPOINTMENT_HEADERS.indexOf("Status");
 const HOLD_EXPIRES_INDEX = APPOINTMENT_HEADERS.indexOf("Hold Expires At");
 const EMAIL_INDEX = APPOINTMENT_HEADERS.indexOf("Patient Email");
+const STATUS_TOKEN_INDEX = APPOINTMENT_HEADERS.indexOf("Status Token");
 const STATUS_COLUMN = STATUS_INDEX + 1;
 const APPOINTMENT_SLOTS = [
   ["08:00-09:00", "8:00 AM - 9:00 AM"],
@@ -126,7 +127,10 @@ function enableCompletedAppointmentStatus() {
     throw new Error('The "' + APPOINTMENT_CONFIRMED_SHEET_NAME + '" tab was not found.');
   }
   const headers = confirmedSheet.getRange(1, 1, 1, CONFIRMED_HEADERS.length).getDisplayValues()[0];
-  if (CONFIRMED_HEADERS.some((header, index) => headers[index] !== header)) {
+  const previousHeaders = CONFIRMED_HEADERS.slice(0, -2).concat(["Confirmed At"]);
+  const hasCurrentHeaders = CONFIRMED_HEADERS.every((header, index) => headers[index] === header);
+  const hasPreviousHeaders = previousHeaders.every((header, index) => headers[index] === header);
+  if (!hasCurrentHeaders && !hasPreviousHeaders) {
     throw new Error("The confirmed appointments columns do not match the expected layout.");
   }
   const statusRule = SpreadsheetApp.newDataValidation()
@@ -139,6 +143,50 @@ function enableCompletedAppointmentStatus() {
     "Set to DECLINED to undo an accidental confirmation and return the booking to Appointment Requests. Set to COMPLETED only after the session is finished. Completed appointments cannot be reopened or cancelled."
   );
   return 'The Confirmed Appointments status dropdown now includes "DECLINED" and "COMPLETED".';
+}
+
+function enablePrivateBookingReferences() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  if (!spreadsheet) {
+    throw new Error("Open this script from the clinic's Google Sheet before running this helper.");
+  }
+  const requestsSheet = spreadsheet.getSheetByName(APPOINTMENT_REQUESTS_SHEET_NAME);
+  const confirmedSheet = spreadsheet.getSheetByName(APPOINTMENT_CONFIRMED_SHEET_NAME);
+  if (!requestsSheet || !confirmedSheet) {
+    throw new Error("The appointment request and confirmed tabs must exist before upgrading booking references.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const previousRequestHeaders = APPOINTMENT_HEADERS.slice(0, -1);
+    const previousConfirmedHeaders = previousRequestHeaders.concat(["Confirmed At"]);
+    ensureStatusTokenColumn_(requestsSheet, previousRequestHeaders, APPOINTMENT_HEADERS, false);
+    ensureStatusTokenColumn_(confirmedSheet, previousConfirmedHeaders, CONFIRMED_HEADERS, true);
+    return "Private booking references are enabled. Existing bookings and their IDs were preserved.";
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function ensureStatusTokenColumn_(sheet, previousHeaders, currentHeaders, insertBeforeConfirmedAt) {
+  const currentValues = sheet.getRange(1, 1, 1, currentHeaders.length).getDisplayValues()[0];
+  if (currentHeaders.every((header, index) => currentValues[index] === header)) return;
+
+  const previousValues = sheet.getRange(1, 1, 1, previousHeaders.length).getDisplayValues()[0];
+  if (!previousHeaders.every((header, index) => previousValues[index] === header)) {
+    throw new Error('The "' + sheet.getName() + '" tab columns do not match the expected layout.');
+  }
+
+  const statusTokenColumn = insertBeforeConfirmedAt
+    ? previousHeaders.length
+    : previousHeaders.length + 1;
+  if (insertBeforeConfirmedAt) {
+    sheet.insertColumnBefore(statusTokenColumn);
+  } else {
+    sheet.insertColumnAfter(previousHeaders.length);
+  }
+  sheet.getRange(1, statusTokenColumn).setValue("Status Token");
 }
 
 function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
@@ -760,6 +808,7 @@ function doPost(event) {
         result.notificationSent = notifyAdmin_(result.booking);
         result.whatsappNotification = notifyAdminWhatsApp_(result.booking);
         result.bookingId = result.booking.id;
+        result.bookingStatusToken = result.booking.statusToken;
         delete result.booking;
       }
     } else {
@@ -825,14 +874,15 @@ function reserveAppointment_(input) {
     }
 
     const slot = APPOINTMENT_SLOTS.find((item) => item[0] === booking.slotKey);
-    const bookingId = Utilities.getUuid();
+    const bookingId = nextBookingId_(booking.phone, booking.date, sheets);
+    const statusToken = Utilities.getUuid();
     const expiresAt = new Date(now.getTime() + APPOINTMENT_HOLD_MINUTES * 60 * 1000);
     const rowValues = [
       bookingId, now, safeCell_(booking.name), safeCell_(booking.phone),
       safeCell_(booking.email),
       safeCell_(booking.problem), safeCell_(booking.painDuration), safeCell_(booking.painLevel),
       booking.date, booking.slotKey, slot[1], safeCell_(booking.location),
-      safeCell_(booking.mapLink), safeCell_(booking.plan), "PENDING", expiresAt
+      safeCell_(booking.mapLink), safeCell_(booking.plan), "PENDING", expiresAt, statusToken
     ];
     const newRow = sheets.requests.getLastRow() + 1;
     sheets.requests.getRange(newRow, 1, 1, rowValues.length).setValues([rowValues]);
@@ -840,6 +890,7 @@ function reserveAppointment_(input) {
       ok: true,
       booking: {
         id: bookingId,
+        statusToken: statusToken,
         name: booking.name,
         phone: booking.phone,
         email: booking.email,
@@ -852,6 +903,28 @@ function reserveAppointment_(input) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function nextBookingId_(phone, appointmentDate, sheets) {
+  const datePart = appointmentDate.slice(8, 10) +
+    appointmentDate.slice(5, 7) +
+    appointmentDate.slice(2, 4);
+  let highestSerial = 0;
+  [sheets.requests, sheets.confirmed].forEach((sheet) => {
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return;
+    sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length)
+      .getValues()
+      .forEach((row) => {
+        const match = /^(\d{4})\/(\d{6})\/(\d{4,})$/.exec(String(row[BOOKING_ID_INDEX] || ""));
+        if (match && match[2] === datePart) {
+          highestSerial = Math.max(highestSerial, Number(match[3]));
+        }
+      });
+  });
+  const normalizedPhone = String(phone).replace(/[^\d]/g, "").replace(/^91(?=\d{10}$)/, "");
+  const phoneSuffix = normalizedPhone.slice(-4);
+  return phoneSuffix + "/" + datePart + "/" + String(highestSerial + 1).padStart(4, "0");
 }
 
 function validateBooking_(input) {
@@ -913,7 +986,7 @@ function getAppointmentSheets_() {
   const confirmedHeaders = confirmed.getRange(1, 1, 1, CONFIRMED_HEADERS.length).getDisplayValues()[0];
   if (APPOINTMENT_HEADERS.some((header, index) => requestHeaders[index] !== header) ||
       CONFIRMED_HEADERS.some((header, index) => confirmedHeaders[index] !== header)) {
-    throw new Error("Appointment sheet columns are outdated. Run setupAppointmentsSheet from the clinic spreadsheet.");
+    throw new Error("Appointment sheet columns are outdated. Run enablePrivateBookingReferences from the clinic spreadsheet.");
   }
   return { requests: requests, confirmed: confirmed };
 }
@@ -921,8 +994,13 @@ function getAppointmentSheets_() {
 function lookupBookingStatus_(input) {
   const bookingId = cleanText_(input && input.bookingId, 50).toLowerCase();
   const email = cleanText_(input && input.email, 254).toLowerCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
-      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))) {
+  const statusToken = cleanText_(input && input.statusToken, 50);
+  const isLegacyBookingId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId);
+  const isPrivateBookingId = /^\d{4}\/\d{6}\/\d{4,}$/.test(bookingId);
+  if ((!isLegacyBookingId && !isPrivateBookingId) ||
+      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) ||
+      (statusToken && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(statusToken)) ||
+      (isPrivateBookingId && !email && !statusToken)) {
     throw new Error("Enter a valid booking reference and, if requested, the email address used for the request.");
   }
 
@@ -937,6 +1015,9 @@ function lookupBookingStatus_(input) {
       const rows = sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length).getValues();
       for (const row of rows) {
         if (String(row[BOOKING_ID_INDEX] || "").toLowerCase() !== bookingId) continue;
+        if (statusToken && String(row[STATUS_TOKEN_INDEX] || "") !== statusToken) {
+          return { ok: true, found: false };
+        }
         if (email && String(row[EMAIL_INDEX] || "").trim().toLowerCase() !== email) {
           return { ok: true, found: false };
         }
@@ -974,6 +1055,11 @@ function findBookingRecord_(sheets, bookingId) {
   return null;
 }
 
+function isValidBookingId_(bookingId) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
+    /^\d{4}\/\d{6}\/\d{4,}$/.test(bookingId);
+}
+
 function submitBookingChangeRequest_(input) {
   if (!input || input.consent !== true) {
     throw new Error("Please confirm that the clinic must review this request.");
@@ -981,7 +1067,7 @@ function submitBookingChangeRequest_(input) {
   const bookingId = cleanText_(input.bookingId, 50).toLowerCase();
   const email = cleanText_(input.email, 254).toLowerCase();
   const requestType = cleanText_(input.requestType, 20).toUpperCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
+  if (!isValidBookingId_(bookingId) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ||
       !["CANCEL", "RESCHEDULE"].includes(requestType)) {
     throw new Error("Check the booking reference, email and requested change.");
@@ -1052,6 +1138,7 @@ function submitBookingChangeRequest_(input) {
       bookingId: booking.id,
       email: email,
       requestType: requestType,
+      statusToken: booking.statusToken,
       currentDate: booking.date,
       currentTime: booking.slot,
       preferredDate: preferredDate,
@@ -1136,7 +1223,7 @@ function notifyPatientBookingReceipt_(booking) {
       "Requested date / तारीख: " + booking.date,
       "Requested time / समय: " + booking.slot,
       "",
-      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id),
+      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id, booking.statusToken),
       "",
       "Step Up Physio At Home"
     ].join("\n"),
@@ -1167,7 +1254,7 @@ function notifyPatientChangeRequestReceipt_(request) {
         ? "Preferred new time / नया पसंदीदा समय: " + request.preferredDate + ", " + request.preferredTime
         : "",
       "",
-      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(request.bookingId),
+      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(request.bookingId, request.statusToken),
       "",
       "Step Up Physio At Home"
     ].filter((line) => line !== "").join("\n"),
@@ -1545,6 +1632,7 @@ function handleAppointmentStatusEdit(event) {
 function bookingFromRow_(rowValues) {
   return {
     id: String(rowValues[BOOKING_ID_INDEX] || ""),
+    statusToken: String(rowValues[STATUS_TOKEN_INDEX] || ""),
     name: String(rowValues[2] || ""),
     email: String(rowValues[EMAIL_INDEX] || ""),
     problem: String(rowValues[APPOINTMENT_HEADERS.indexOf("Condition / Service")] || ""),
@@ -1613,7 +1701,7 @@ function notifyPatient_(booking, status) {
         name: "Step Up Physio At Home"
       }, "Patient completion email failed");
     }
-    const statusUrl = bookingStatusUrl_(booking.id);
+    const statusUrl = bookingStatusUrl_(booking.id, booking.statusToken);
     const calendarUrl = status === "CONFIRMED" ? googleCalendarUrl_(booking) : "";
     const emailOptions = {
       to: booking.email,
@@ -1666,7 +1754,7 @@ function notifyPatientReminder_(booking) {
         "Appointment time / समय: " + booking.slot,
         "Booking ID / बुकिंग ID: " + booking.id,
         "",
-        "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id),
+        "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id, booking.statusToken),
         "",
         "Step Up Physio At Home"
       ].join("\n"),
@@ -1679,9 +1767,11 @@ function notifyPatientReminder_(booking) {
   }
 }
 
-function bookingStatusUrl_(bookingId) {
-  return "https://stepup-physio-at-home.vercel.app/booking-status.html?bookingId=" +
-    encodeURIComponent(bookingId);
+function bookingStatusUrl_(bookingId, statusToken) {
+  const parameters = [["bookingId", bookingId]];
+  if (statusToken) parameters.push(["statusToken", statusToken]);
+  return "https://stepup-physio-at-home.vercel.app/booking-status.html?" +
+    parameters.map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value)).join("&");
 }
 
 function googleCalendarUrl_(booking) {
