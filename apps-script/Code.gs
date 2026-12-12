@@ -7,10 +7,13 @@ const APPOINTMENT_COMPLETION_LOG_SHEET_NAME = "Appointment Completion Email Log"
 const APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME = "Appointment Confirmation Email Queue";
 const LEGACY_MASTER_SHEET_NAME = "All Details";
 const APPOINTMENT_STATUSES = ["PENDING", "CONFIRMED", "DECLINED", "CANCELLED", "EXPIRED", "CONFLICT"];
-const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED", "COMPLETED"];
+const CONFIRMED_SHEET_STATUSES = ["CONFIRMED", "CANCELLED", "COMPLETED", "DECLINED"];
 const APPOINTMENT_COMPLETION_LOG_HEADERS = ["Booking ID", "Attempted At", "Patient Email", "Status"];
 const APPOINTMENT_CONFIRMATION_QUEUE_HEADERS = ["Booking ID", "Scheduled At", "Status", "Updated At"];
+const APPOINTMENT_PENDING_ALERT_LOG_SHEET_NAME = "Pending Booking Reminder Log";
+const APPOINTMENT_PENDING_ALERT_LOG_HEADERS = ["Booking ID", "Status", "Attempts", "Updated At"];
 const APPOINTMENT_CONFIRMATION_DELAY_MINUTES = 5;
+const APPOINTMENT_PENDING_ALERT_AFTER_MINUTES = 30;
 const APPOINTMENT_CHANGE_REQUEST_HEADERS = [
   "Request ID", "Booking ID", "Requested At", "Patient Email", "Request Type",
   "Current Date", "Current Time", "Preferred Date", "Preferred Time", "Status"
@@ -83,7 +86,7 @@ function setupAppointmentsSheet() {
       .build();
     requestsSheet.getRange(2, STATUS_COLUMN, Math.max(requestsSheet.getMaxRows() - 1, 1), 1).setDataValidation(statusRule);
     const confirmedStatusRule = SpreadsheetApp.newDataValidation()
-      .requireValueInList(CONFIRMED_STATUSES, true)
+      .requireValueInList(CONFIRMED_SHEET_STATUSES, true)
       .setAllowInvalid(false)
       .build();
     confirmedSheet.getRange(2, STATUS_COLUMN, Math.max(confirmedSheet.getMaxRows() - 1, 1), 1)
@@ -106,7 +109,7 @@ function setupAppointmentsSheet() {
         .everyMinutes(5)
         .create();
     }
-    ensureDelayedConfirmationEmailTrigger_();
+    ensureAppointmentAutomationTriggers_();
     return "Appointment Requests and Confirmed Appointments tabs are ready; the All Details tab was removed.";
   } finally {
     lock.releaseLock();
@@ -127,15 +130,15 @@ function enableCompletedAppointmentStatus() {
     throw new Error("The confirmed appointments columns do not match the expected layout.");
   }
   const statusRule = SpreadsheetApp.newDataValidation()
-    .requireValueInList(CONFIRMED_STATUSES, true)
+    .requireValueInList(CONFIRMED_SHEET_STATUSES, true)
     .setAllowInvalid(false)
     .build();
   confirmedSheet.getRange(2, STATUS_COLUMN, Math.max(confirmedSheet.getMaxRows() - 1, 1), 1)
     .setDataValidation(statusRule);
   confirmedSheet.getRange(1, STATUS_COLUMN).setNote(
-    "Set to COMPLETED only after the session is finished. Completed appointments cannot be reopened or cancelled."
+    "Set to DECLINED to undo an accidental confirmation and return the booking to Appointment Requests. Set to COMPLETED only after the session is finished. Completed appointments cannot be reopened or cancelled."
   );
-  return 'The Confirmed Appointments status dropdown now includes "COMPLETED".';
+  return 'The Confirmed Appointments status dropdown now includes "DECLINED" and "COMPLETED".';
 }
 
 function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
@@ -180,7 +183,7 @@ function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
   });
   const statusColumn = headers.indexOf("Status") + 1;
   sheet.getRange(1, statusColumn).setNote(isConfirmedSheet
-    ? "Confirmed appointments remain on this tab. Change to CANCELLED if the visit is cancelled, or COMPLETED after the session."
+    ? "Change to DECLINED to undo an accidental confirmation and return the booking to Appointment Requests. Use CANCELLED for a confirmed booking that is cancelled, or COMPLETED after the session."
     : "Set a pending request to CONFIRMED, DECLINED, or CANCELLED. Pending holds expire automatically after 60 minutes.");
   if (!sheet.getFilter()) {
     sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).createFilter();
@@ -196,7 +199,7 @@ function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
     ["CONFLICT", "#ffedd5", "#9a3412"]
   ];
   const rules = statusColors
-    .filter(([status]) => !isConfirmedSheet || status === "CONFIRMED" || status === "CANCELLED" || status === "COMPLETED")
+    .filter(([status]) => !isConfirmedSheet || status === "CONFIRMED" || status === "CANCELLED" || status === "COMPLETED" || status === "DECLINED")
     .map(([status, background, color]) => SpreadsheetApp.newConditionalFormatRule()
       .whenTextEqualTo(status)
       .setBackground(background)
@@ -210,12 +213,29 @@ function expirePendingAppointmentRequests() {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
+    ensureAppointmentAutomationTriggers_();
     const sheets = getAppointmentSheets_();
     expirePendingRows_(sheets.requests, readAppointments_(sheets.requests), new Date());
   } finally {
     lock.releaseLock();
   }
   sendOneAppointmentReminder_(new Date());
+  sendPendingBookingReminder_(new Date());
+}
+
+function ensureAppointmentAutomationTriggers_() {
+  ensureDelayedConfirmationEmailTrigger_();
+  const hasDailySummaryTrigger = ScriptApp.getProjectTriggers().some((trigger) =>
+    trigger.getHandlerFunction() === "sendTomorrowAppointmentSummary"
+  );
+  if (!hasDailySummaryTrigger) {
+    ScriptApp.newTrigger("sendTomorrowAppointmentSummary")
+      .timeBased()
+      .everyDays(1)
+      .atHour(18)
+      .inTimezone("Asia/Kolkata")
+      .create();
+  }
 }
 
 function ensureDelayedConfirmationEmailTrigger_() {
@@ -231,7 +251,7 @@ function ensureDelayedConfirmationEmailTrigger_() {
 }
 
 function queueAppointmentConfirmationEmail_(spreadsheet, bookingId, now) {
-  ensureDelayedConfirmationEmailTrigger_();
+  ensureAppointmentAutomationTriggers_();
   const queueSheet = getOrCreateAuxiliarySheet_(
     spreadsheet,
     APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME,
@@ -353,6 +373,172 @@ function sendDueConfirmationEmails() {
       );
     }
   });
+}
+
+function sendPendingBookingReminder_(now) {
+  const lock = LockService.getScriptLock();
+  const dueBookings = [];
+  let reminderLogSheet;
+  lock.waitLock(10000);
+  try {
+    const sheets = getAppointmentSheets_();
+    reminderLogSheet = getOrCreateAuxiliarySheet_(
+      sheets.requests.getParent(),
+      APPOINTMENT_PENDING_ALERT_LOG_SHEET_NAME,
+      APPOINTMENT_PENDING_ALERT_LOG_HEADERS
+    );
+    const logByBookingId = new Map();
+    const lastLogRow = reminderLogSheet.getLastRow();
+    if (lastLogRow > 1) {
+      reminderLogSheet.getRange(2, 1, lastLogRow - 1, APPOINTMENT_PENDING_ALERT_LOG_HEADERS.length)
+        .getValues()
+        .forEach((row, index) => {
+          logByBookingId.set(String(row[0] || ""), {
+            rowNumber: index + 2,
+            status: String(row[1] || "").toUpperCase(),
+            attempts: Number(row[2] || 0),
+            updatedAt: row[3]
+          });
+        });
+    }
+
+    const lastRequestRow = sheets.requests.getLastRow();
+    if (lastRequestRow < 2) return;
+    const requestRows = sheets.requests.getRange(
+      2, 1, lastRequestRow - 1, APPOINTMENT_HEADERS.length
+    ).getValues();
+    const reminderAgeMs = APPOINTMENT_PENDING_ALERT_AFTER_MINUTES * 60 * 1000;
+    const retryDelayMs = 5 * 60 * 1000;
+    requestRows.forEach((row) => {
+      const bookingId = String(row[BOOKING_ID_INDEX] || "");
+      if (!bookingId || String(row[STATUS_INDEX] || "").toUpperCase() !== "PENDING") return;
+      const createdAt = row[1] instanceof Date ? row[1].getTime() : new Date(row[1]).getTime();
+      const expiresAt = row[HOLD_EXPIRES_INDEX] instanceof Date
+        ? row[HOLD_EXPIRES_INDEX].getTime()
+        : new Date(row[HOLD_EXPIRES_INDEX]).getTime();
+      if (!Number.isFinite(createdAt) || !Number.isFinite(expiresAt) ||
+          now.getTime() - createdAt < reminderAgeMs || expiresAt <= now.getTime()) return;
+
+      const existing = logByBookingId.get(bookingId);
+      if (existing && (existing.status === "SENT" || existing.status === "FAILED")) return;
+      const lastAttempt = existing ? new Date(existing.updatedAt).getTime() : 0;
+      if (existing && existing.status === "SENDING" && Number.isFinite(lastAttempt) &&
+          now.getTime() - lastAttempt < 10 * 60 * 1000) return;
+      if (existing && existing.status === "RETRY" && Number.isFinite(lastAttempt) &&
+          now.getTime() - lastAttempt < retryDelayMs) return;
+
+      const attempts = existing ? existing.attempts : 0;
+      if (attempts >= 3) {
+        if (existing) {
+          reminderLogSheet.getRange(existing.rowNumber, 2).setValue("FAILED");
+          reminderLogSheet.getRange(existing.rowNumber, 4).setValue(now);
+        }
+        return;
+      }
+
+      const nextAttempt = attempts + 1;
+      const logRow = existing ? existing.rowNumber : reminderLogSheet.getLastRow() + 1;
+      reminderLogSheet.getRange(logRow, 1, 1, APPOINTMENT_PENDING_ALERT_LOG_HEADERS.length)
+        .setValues([[bookingId, "SENDING", nextAttempt, now]]);
+      logByBookingId.set(bookingId, {
+        rowNumber: logRow,
+        status: "SENDING",
+        attempts: nextAttempt,
+        updatedAt: now
+      });
+      dueBookings.push({ row: row, logRow: logRow, attempts: nextAttempt });
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  if (!dueBookings.length) return;
+
+  const body = [
+    "These appointment requests are still pending and their 60-minute holds are approaching expiry.",
+    "Please review each request in the Appointment Requests tab.",
+    "",
+    dueBookings.map((item, index) => {
+      const row = item.row;
+      const expiry = new Date(row[HOLD_EXPIRES_INDEX]);
+      return [
+        (index + 1) + ". Booking ID: " + String(row[BOOKING_ID_INDEX] || ""),
+        "Patient: " + String(row[2] || ""),
+        "Phone: " + String(row[3] || ""),
+        "Requested visit: " + dateCellString_(row[DATE_INDEX]) + ", " + String(row[SLOT_LABEL_INDEX] || ""),
+        "Hold expires: " + Utilities.formatDate(expiry, "Asia/Kolkata", "dd MMM yyyy, hh:mm a")
+      ].join("\n");
+    }).join("\n\n"),
+    "",
+    "This is an admin reminder only; the patient has not been sent a confirmation."
+  ].join("\n");
+  const sent = sendAdminOperationsEmail_(
+    "Reminder: appointment requests still pending",
+    body
+  );
+  const followUpNeeded = !sent && dueBookings.some((item) => item.attempts >= 3);
+
+  lock.waitLock(10000);
+  try {
+    dueBookings.forEach((item) => {
+      const status = sent ? "SENT" : item.attempts >= 3 ? "FAILED" : "RETRY";
+      reminderLogSheet.getRange(item.logRow, 2).setValue(status);
+      reminderLogSheet.getRange(item.logRow, 4).setValue(new Date());
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  if (followUpNeeded) {
+    sendAdminStatusAlert_(
+      "A pending-booking reminder email could not be sent after three attempts. Check the Pending Booking Reminder Log and review pending requests."
+    );
+  }
+}
+
+function sendTomorrowAppointmentSummary() {
+  const lock = LockService.getScriptLock();
+  let summaryDate;
+  let appointments = [];
+  lock.waitLock(10000);
+  try {
+    const sheets = getAppointmentSheets_();
+    summaryDate = Utilities.formatDate(
+      new Date(Date.now() + 24 * 60 * 60 * 1000),
+      "Asia/Kolkata",
+      "yyyy-MM-dd"
+    );
+    const lastRow = sheets.confirmed.getLastRow();
+    if (lastRow < 2) return;
+    appointments = sheets.confirmed.getRange(
+      2, 1, lastRow - 1, APPOINTMENT_HEADERS.length
+    ).getValues()
+      .filter((row) =>
+        String(row[STATUS_INDEX] || "").toUpperCase() === "CONFIRMED" &&
+        dateCellString_(row[DATE_INDEX]) === summaryDate
+      )
+      .sort((left, right) => String(left[SLOT_KEY_INDEX] || "").localeCompare(String(right[SLOT_KEY_INDEX] || "")));
+  } finally {
+    lock.releaseLock();
+  }
+  if (!appointments.length) return;
+
+  const addressIndex = APPOINTMENT_HEADERS.indexOf("Home Address");
+  const body = [
+    "Confirmed home physiotherapy appointments for " + summaryDate + ":",
+    "",
+    appointments.map((row, index) => [
+      (index + 1) + ". " + String(row[2] || ""),
+      "Time: " + String(row[SLOT_LABEL_INDEX] || ""),
+      "Phone: " + String(row[3] || ""),
+      "Address: " + String(row[addressIndex] || ""),
+      "Booking ID: " + String(row[BOOKING_ID_INDEX] || "")
+    ].join("\n")).join("\n\n")
+  ].join("\n");
+  if (!sendAdminOperationsEmail_(
+    "Tomorrow's confirmed appointment schedule — " + summaryDate,
+    body
+  )) {
+    sendAdminStatusAlert_("The daily appointment schedule email could not be sent. Please check the Apps Script execution log.");
+  }
 }
 
 function getOrCreateAuxiliarySheet_(spreadsheet, sheetName, headers) {
@@ -1153,7 +1339,7 @@ function handleAppointmentStatusEdit(event) {
 
   const requestedStatus = String(event.value || editedRange.getValue() || "").toUpperCase();
   const allowedStatuses = sheetName === APPOINTMENT_CONFIRMED_SHEET_NAME
-    ? CONFIRMED_STATUSES
+    ? CONFIRMED_SHEET_STATUSES
     : APPOINTMENT_STATUSES;
   if (!allowedStatuses.includes(requestedStatus)) return;
   const bookingId = String(sheet.getRange(rowNumber, 1).getValue() || "");
@@ -1267,6 +1453,27 @@ function handleAppointmentStatusEdit(event) {
           bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("CONFIRMED");
           console.error("Could not prepare the completion email log: " + safeMessage_(error));
           alertMessage = "The completion email log could not be prepared, so the appointment status was restored to CONFIRMED. Please try again or contact support.";
+        }
+      } else if (requestedStatus === "DECLINED") {
+        if (previousStatus !== "CONFIRMED") {
+          bookingSheet.getRange(currentRow, STATUS_COLUMN)
+            .setValue(previousStatus === "CANCELLED" ? "CANCELLED" : "CONFIRMED");
+          alertMessage = "Only a confirmed appointment can be returned to DECLINED. The previous status was restored.";
+        } else {
+          try {
+            cancelPendingConfirmationEmail_(bookingSheet.getParent(), bookingId, now);
+          } catch (error) {
+            console.error("Could not cancel the delayed confirmation email: " + safeMessage_(error));
+            alertMessage = "The request was returned as DECLINED, but its delayed confirmation queue could not be checked.";
+          }
+          const requestValues = rowValues.slice(0, APPOINTMENT_HEADERS.length);
+          requestValues[STATUS_INDEX] = "DECLINED";
+          requestValues[HOLD_EXPIRES_INDEX] = "";
+          const destinationRow = sheets.requests.getLastRow() + 1;
+          sheets.requests.getRange(destinationRow, 1, 1, APPOINTMENT_HEADERS.length)
+            .setValues([requestValues]);
+          bookingSheet.deleteRow(currentRow);
+          patientNotification = { booking: bookingFromRow_(rowValues), status: "DECLINED" };
         }
       } else if (requestedStatus === "CONFIRMED" && previousStatus !== "CONFIRMED") {
         const requestRows = readAppointments_(sheets.requests);
@@ -1491,6 +1698,24 @@ function googleCalendarUrl_(booking) {
     ["ctz", "Asia/Kolkata"]
   ].map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value)).join("&");
   return "https://calendar.google.com/calendar/render?" + query;
+}
+
+function sendAdminOperationsEmail_(subject, body) {
+  const properties = PropertiesService.getScriptProperties();
+  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "stepupphysioathome@gmail.com";
+  if (!adminEmail) return false;
+  try {
+    const sheetUrl = SpreadsheetApp.openById(properties.getProperty("SPREADSHEET_ID")).getUrl();
+    MailApp.sendEmail({
+      to: adminEmail,
+      subject: subject,
+      body: body + "\n\nOpen the appointment spreadsheet:\n" + sheetUrl
+    });
+    return true;
+  } catch (error) {
+    console.error("Admin operations email failed: " + safeMessage_(error));
+    return false;
+  }
 }
 
 function sendAdminStatusAlert_(message) {
