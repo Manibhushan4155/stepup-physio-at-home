@@ -56,6 +56,55 @@
           </div>
         </dl>
         <a id="statusCalendarLink" data-i18n="status.calendar" href="#" target="_blank" rel="noopener noreferrer" class="mt-5 hidden inline-flex rounded-xl bg-teal-700 px-4 py-3 text-sm font-extrabold text-white hover:bg-teal-800">Add confirmed visit to Google Calendar</a>
+
+        <form id="bookingChangeRequestForm" class="mt-7 hidden space-y-4 border-t border-teal-200 pt-6">
+          <div>
+            <h3 data-i18n="status.changeTitle" class="text-lg font-extrabold text-teal-950">Request a cancellation or reschedule</h3>
+            <p data-i18n="status.changeIntro" class="mt-1 text-sm leading-relaxed text-slate-700">Send a request and wait for the clinic to confirm it. Your current appointment will not change until the clinic acts.</p>
+          </div>
+          <div>
+            <label for="statusChangeType" data-i18n="status.changeType" class="mb-2 block text-sm font-bold text-slate-800">What would you like to do?</label>
+            <select id="statusChangeType" required class="w-full rounded-xl border border-slate-300 px-4 py-3 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+              <option data-i18n="status.changeCancel" value="CANCEL">Request cancellation</option>
+              <option data-i18n="status.changeReschedule" value="RESCHEDULE">Request a new time</option>
+            </select>
+          </div>
+          <div id="statusChangePreferredFields" class="hidden grid gap-4 sm:grid-cols-2">
+            <div>
+              <label for="statusChangeDate" data-i18n="status.changeDate" class="mb-2 block text-sm font-bold text-slate-800">Preferred new date</label>
+              <input id="statusChangeDate" type="date" class="w-full rounded-xl border border-slate-300 px-4 py-3 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+            </div>
+            <div>
+              <label for="statusChangeTime" data-i18n="status.changeTime" class="mb-2 block text-sm font-bold text-slate-800">Preferred new time</label>
+              <select id="statusChangeTime" class="w-full rounded-xl border border-slate-300 px-4 py-3 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                <option data-i18n="status.changeSelectTime" value="">Select a preferred time</option>
+                <option value="08:00-09:00">8:00 AM - 9:00 AM</option>
+                <option value="09:00-10:00">9:00 AM - 10:00 AM</option>
+                <option value="10:00-11:00">10:00 AM - 11:00 AM</option>
+                <option value="11:00-12:00">11:00 AM - 12:00 PM</option>
+                <option value="12:00-13:00">12:00 PM - 1:00 PM</option>
+                <option value="13:00-14:00">1:00 PM - 2:00 PM</option>
+                <option value="14:00-15:00">2:00 PM - 3:00 PM</option>
+                <option value="15:00-16:00">3:00 PM - 4:00 PM</option>
+                <option value="16:00-17:00">4:00 PM - 5:00 PM</option>
+                <option value="17:00-18:00">5:00 PM - 6:00 PM</option>
+                <option value="18:00-19:00">6:00 PM - 7:00 PM</option>
+                <option value="19:00-20:00">7:00 PM - 8:00 PM</option>
+                <option value="20:00-20:30">8:00 PM - 8:30 PM</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label for="statusChangeEmail" data-i18n="status.changeEmail" class="mb-2 block text-sm font-bold text-slate-800">Email used for the booking</label>
+            <input id="statusChangeEmail" type="email" required maxlength="254" autocomplete="email" class="w-full rounded-xl border border-slate-300 px-4 py-3 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+          </div>
+          <label class="flex items-start gap-3 text-sm leading-relaxed text-slate-700">
+            <input id="statusChangeConsent" type="checkbox" required class="mt-1 accent-teal-700">
+            <span data-i18n="status.changeConsent">I understand this is only a request; my current booking will not change until the clinic confirms it.</span>
+          </label>
+          <button type="submit" data-i18n="status.changeSubmit" class="rounded-xl bg-teal-700 px-5 py-3 text-sm font-extrabold text-white hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60">Send request</button>
+          <p id="statusChangeRequestMessage" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="status" aria-live="polite"></p>
+        </form>
       </div>
 
       <p class="mt-6 text-xs leading-relaxed text-slate-500"><span data-i18n="status.privacy">For privacy, this page does not display your name, health details, phone number, or address. If you need help, call</span> <a href="tel:+919508481837" class="font-bold text-teal-700 underline">+91 95084 81837</a>.</p>

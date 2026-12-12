@@ -1,9 +1,19 @@
 const APPOINTMENT_HOLD_MINUTES = 60;
 const APPOINTMENT_REQUESTS_SHEET_NAME = "Appointment Requests";
 const APPOINTMENT_CONFIRMED_SHEET_NAME = "Confirmed Appointments";
+const APPOINTMENT_CHANGE_REQUESTS_SHEET_NAME = "Appointment Change Requests";
+const APPOINTMENT_REMINDER_LOG_SHEET_NAME = "Appointment Reminder Log";
 const LEGACY_MASTER_SHEET_NAME = "All Details";
 const APPOINTMENT_STATUSES = ["PENDING", "CONFIRMED", "DECLINED", "CANCELLED", "EXPIRED", "CONFLICT"];
 const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED"];
+const APPOINTMENT_CHANGE_REQUEST_HEADERS = [
+  "Request ID", "Booking ID", "Requested At", "Patient Email", "Request Type",
+  "Current Date", "Current Time", "Preferred Date", "Preferred Time", "Status"
+];
+const APPOINTMENT_REMINDER_HEADERS = [
+  "Reminder Key", "Booking ID", "Appointment Date", "Slot Key", "Status", "Attempts", "Updated At"
+];
+const APPOINTMENT_REMINDER_WINDOW_HOURS = 24;
 const APPOINTMENT_HEADERS = [
   "Booking ID", "Created At", "Patient Name", "Phone", "Patient Email", "Condition / Service",
   "Concern Duration", "Pain Level", "Appointment Date", "Slot Key", "Time Slot",
@@ -173,6 +183,141 @@ function expirePendingAppointmentRequests() {
   } finally {
     lock.releaseLock();
   }
+  sendOneAppointmentReminder_(new Date());
+}
+
+function getOrCreateAuxiliarySheet_(spreadsheet, sheetName, headers) {
+  let sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(sheetName);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, headers.length)
+      .setBackground("#0f766e")
+      .setFontColor("#ffffff")
+      .setFontWeight("bold")
+      .setWrap(true);
+    sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).createFilter();
+  } else {
+    const currentHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
+    if (headers.some((header, index) => currentHeaders[index] !== header)) {
+      throw new Error('The "' + sheetName + '" tab already contains different columns.');
+    }
+  }
+  return sheet;
+}
+
+function sendOneAppointmentReminder_(now) {
+  const lock = LockService.getScriptLock();
+  let reminderJob = null;
+  let reminderNeedsAdminFollowUp = false;
+  let logSheet;
+  let reminderLogRow;
+
+  lock.waitLock(10000);
+  try {
+    const properties = PropertiesService.getScriptProperties();
+    const spreadsheet = SpreadsheetApp.openById(properties.getProperty("SPREADSHEET_ID"));
+    const sheets = getAppointmentSheets_();
+    logSheet = getOrCreateAuxiliarySheet_(
+      spreadsheet,
+      APPOINTMENT_REMINDER_LOG_SHEET_NAME,
+      APPOINTMENT_REMINDER_HEADERS
+    );
+    const logByKey = new Map();
+    const lastLogRow = logSheet.getLastRow();
+    if (lastLogRow > 1) {
+      logSheet.getRange(2, 1, lastLogRow - 1, APPOINTMENT_REMINDER_HEADERS.length)
+        .getValues()
+        .forEach((row, index) => {
+          logByKey.set(String(row[0] || ""), {
+            rowNumber: index + 2,
+            status: String(row[4] || "").toUpperCase(),
+            attempts: Number(row[5] || 0),
+            updatedAt: row[6]
+          });
+        });
+    }
+
+    const lastConfirmedRow = sheets.confirmed.getLastRow();
+    if (lastConfirmedRow < 2) return;
+    const confirmedRows = sheets.confirmed.getRange(
+      2, 1, lastConfirmedRow - 1, APPOINTMENT_HEADERS.length
+    ).getValues();
+    const retryDelayMs = 15 * 60 * 1000;
+    const reminderWindowMs = APPOINTMENT_REMINDER_WINDOW_HOURS * 60 * 60 * 1000;
+
+    for (const row of confirmedRows) {
+      if (String(row[STATUS_INDEX] || "").toUpperCase() !== "CONFIRMED") continue;
+      const booking = bookingFromRow_(row);
+      if (!booking.email) continue;
+      const appointmentStart = appointmentStartDate_(booking.date, booking.slotKey);
+      if (!appointmentStart) continue;
+      const timeUntilAppointment = appointmentStart.getTime() - now.getTime();
+      if (timeUntilAppointment <= 0 || timeUntilAppointment > reminderWindowMs) continue;
+
+      const reminderKey = [booking.id, booking.date, booking.slotKey].join("|");
+      const existing = logByKey.get(reminderKey);
+      if (existing && (existing.status === "SENT" || existing.status === "FAILED")) continue;
+      const lastAttempt = existing ? new Date(existing.updatedAt).getTime() : 0;
+      if (existing && Number.isFinite(lastAttempt) &&
+          now.getTime() - lastAttempt < retryDelayMs) {
+        continue;
+      }
+      const attempts = existing ? existing.attempts : 0;
+      if (attempts >= 3) {
+        logSheet.getRange(existing.rowNumber, 5).setValue("FAILED");
+        reminderNeedsAdminFollowUp = true;
+        break;
+      }
+
+      const nextAttempt = attempts + 1;
+      const logValues = [
+        reminderKey, booking.id, booking.date, booking.slotKey,
+        "SENDING", nextAttempt, now
+      ];
+      reminderLogRow = existing ? existing.rowNumber : logSheet.getLastRow() + 1;
+      logSheet.getRange(reminderLogRow, 1, 1, logValues.length).setValues([logValues]);
+      reminderJob = { booking: booking, attempts: nextAttempt };
+      break;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  if (reminderNeedsAdminFollowUp) {
+    sendAdminStatusAlert_(
+      "A confirmed appointment reminder could not be emailed after three attempts. Please contact the patient."
+    );
+    return;
+  }
+  if (!reminderJob) return;
+
+  const sent = notifyPatientReminder_(reminderJob.booking);
+  const status = sent ? "SENT" : reminderJob.attempts >= 3 ? "FAILED" : "RETRY";
+  lock.waitLock(10000);
+  try {
+    logSheet.getRange(reminderLogRow, 5, 1, 3)
+      .setValues([[status, reminderJob.attempts, new Date()]]);
+  } finally {
+    lock.releaseLock();
+  }
+  if (!sent && status === "FAILED") {
+    sendAdminStatusAlert_(
+      "A confirmed appointment reminder could not be emailed after three attempts. Please contact the patient."
+    );
+  }
+}
+
+function appointmentStartDate_(date, slotKey) {
+  const dateParts = String(date || "").split("-").map(Number);
+  const timeParts = String(slotKey || "").split("-")[0].split(":").map(Number);
+  if (dateParts.length !== 3 || timeParts.length !== 2 ||
+      !dateParts.every(Number.isFinite) || !timeParts.every(Number.isFinite) ||
+      timeParts[0] > 23 || timeParts[1] > 59) {
+    return null;
+  }
+  return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], timeParts[0], timeParts[1]);
 }
 
 function getOrCreateAppointmentSheet_(spreadsheet, sheetName, headers) {
@@ -219,20 +364,15 @@ function doGet(event) {
       const confirmedRows = readAppointments_(sheets.confirmed);
       const now = new Date();
       expirePendingRows_(sheets.requests, requestRows, now);
-      const busySlots = {};
-      requestRows.forEach((row) => {
-        if (row.status === "PENDING" && row.date === date) busySlots[row.slotKey] = true;
-      });
-      confirmedRows.forEach((row) => {
-        if (row.status === "CONFIRMED" && row.date === date) busySlots[row.slotKey] = true;
-      });
+      const slots = availableSlotsForDate_(date, requestRows, confirmedRows, now);
       result = {
         ok: true,
         date: date,
         holdMinutes: APPOINTMENT_HOLD_MINUTES,
-        slots: APPOINTMENT_SLOTS
-          .filter((slot) => !busySlots[slot[0]] && isSlotInFuture_(date, slot[0], new Date()))
-          .map((slot) => ({ value: slot[0], label: slot[1] }))
+        slots: slots,
+        suggestions: slots.length
+          ? []
+          : findNearbyAvailableDates_(date, requestRows, confirmedRows, now)
       };
     } finally {
       lock.releaseLock();
@@ -254,6 +394,9 @@ function doPost(event) {
     const payload = JSON.parse(String(parameters.payload || "{}"));
     if (action === "status") {
       result = lookupBookingStatus_(payload);
+    } else if (action === "changeRequest") {
+      if (parameters.website) throw new Error("Invalid request.");
+      result = submitBookingChangeRequest_(payload);
     } else if (action === "booking") {
       if (parameters.website) throw new Error("Invalid request.");
       result = reserveAppointment_(payload);
@@ -279,6 +422,31 @@ function doPost(event) {
     message + ', "*");</script>';
   return HtmlService.createHtmlOutput(html)
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function availableSlotsForDate_(date, requestRows, confirmedRows, now) {
+  const busySlots = new Set();
+  requestRows.forEach((row) => {
+    if (row.status === "PENDING" && row.date === date) busySlots.add(row.slotKey);
+  });
+  confirmedRows.forEach((row) => {
+    if (row.status === "CONFIRMED" && row.date === date) busySlots.add(row.slotKey);
+  });
+  return APPOINTMENT_SLOTS
+    .filter((slot) => !busySlots.has(slot[0]) && isSlotInFuture_(date, slot[0], now))
+    .map((slot) => ({ value: slot[0], label: slot[1] }));
+}
+
+function findNearbyAvailableDates_(date, requestRows, confirmedRows, now) {
+  const parts = date.split("-").map(Number);
+  const suggestions = [];
+  for (let offset = 1; offset <= 14 && suggestions.length < 3; offset += 1) {
+    const candidate = new Date(parts[0], parts[1] - 1, parts[2] + offset);
+    const candidateDate = Utilities.formatDate(candidate, Session.getScriptTimeZone(), "yyyy-MM-dd");
+    const slots = availableSlotsForDate_(candidateDate, requestRows, confirmedRows, now);
+    if (slots.length) suggestions.push({ date: candidateDate, slotCount: slots.length });
+  }
+  return suggestions;
 }
 
 function reserveAppointment_(input) {
@@ -429,6 +597,164 @@ function lookupBookingStatus_(input) {
     return { ok: true, found: false };
   } finally {
     lock.releaseLock();
+  }
+}
+
+function findBookingRecord_(sheets, bookingId) {
+  for (const sheet of [sheets.requests, sheets.confirmed]) {
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) continue;
+    const rows = sheet.getRange(2, 1, lastRow - 1, APPOINTMENT_HEADERS.length).getValues();
+    for (let index = 0; index < rows.length; index += 1) {
+      if (String(rows[index][BOOKING_ID_INDEX] || "").toLowerCase() === bookingId) {
+        return {
+          sheet: sheet,
+          rowNumber: index + 2,
+          values: rows[index]
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function submitBookingChangeRequest_(input) {
+  if (!input || input.consent !== true) {
+    throw new Error("Please confirm that the clinic must review this request.");
+  }
+  const bookingId = cleanText_(input.bookingId, 50).toLowerCase();
+  const email = cleanText_(input.email, 254).toLowerCase();
+  const requestType = cleanText_(input.requestType, 20).toUpperCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ||
+      !["CANCEL", "RESCHEDULE"].includes(requestType)) {
+    throw new Error("Check the booking reference, email and requested change.");
+  }
+
+  let preferredDate = "";
+  let preferredSlot = "";
+  if (requestType === "RESCHEDULE") {
+    preferredDate = validateDate_(String(input.preferredDate || ""));
+    preferredSlot = String(input.preferredSlot || "");
+    if (!APPOINTMENT_SLOTS.some((slot) => slot[0] === preferredSlot) ||
+        !isSlotInFuture_(preferredDate, preferredSlot, new Date())) {
+      throw new Error("Choose a valid future preferred date and time.");
+    }
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let requestRecord;
+  try {
+    const sheets = getAppointmentSheets_();
+    expirePendingRows_(sheets.requests, readAppointments_(sheets.requests), new Date());
+    const bookingRecord = findBookingRecord_(sheets, bookingId);
+    if (!bookingRecord ||
+        String(bookingRecord.values[EMAIL_INDEX] || "").trim().toLowerCase() !== email) {
+      throw new Error("We couldn't verify that booking. Check the booking ID and email address.");
+    }
+
+    const booking = bookingFromRow_(bookingRecord.values);
+    const status = String(bookingRecord.values[STATUS_INDEX] || "").toUpperCase();
+    if (!["PENDING", "CONFIRMED"].includes(status) ||
+        !isSlotInFuture_(booking.date, booking.slotKey, new Date())) {
+      throw new Error("This booking can no longer be changed online. Please contact the clinic.");
+    }
+
+    const spreadsheetId = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+    const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+    const changeSheet = getOrCreateAuxiliarySheet_(
+      spreadsheet,
+      APPOINTMENT_CHANGE_REQUESTS_SHEET_NAME,
+      APPOINTMENT_CHANGE_REQUEST_HEADERS
+    );
+    const statusColumn = APPOINTMENT_CHANGE_REQUEST_HEADERS.indexOf("Status") + 1;
+    changeSheet.getRange(2, statusColumn, changeSheet.getMaxRows() - 1, 1)
+      .setDataValidation(SpreadsheetApp.newDataValidation()
+        .requireValueInList(["PENDING", "COMPLETED", "DECLINED"], true)
+        .setAllowInvalid(false)
+        .build());
+
+    const lastChangeRow = changeSheet.getLastRow();
+    if (lastChangeRow > 1) {
+      const existingRequests = changeSheet.getRange(
+        2, 1, lastChangeRow - 1, APPOINTMENT_CHANGE_REQUEST_HEADERS.length
+      ).getValues();
+      const bookingIdColumn = APPOINTMENT_CHANGE_REQUEST_HEADERS.indexOf("Booking ID");
+      const requestStatusColumn = APPOINTMENT_CHANGE_REQUEST_HEADERS.indexOf("Status");
+      if (existingRequests.some((row) =>
+        String(row[bookingIdColumn] || "").toLowerCase() === bookingId &&
+        String(row[requestStatusColumn] || "").toUpperCase() === "PENDING"
+      )) {
+        return { ok: false, code: "CHANGE_REQUEST_PENDING" };
+      }
+    }
+
+    const preferredSlotInfo = APPOINTMENT_SLOTS.find((slot) => slot[0] === preferredSlot);
+    requestRecord = {
+      requestId: Utilities.getUuid(),
+      bookingId: booking.id,
+      email: email,
+      requestType: requestType,
+      currentDate: booking.date,
+      currentTime: booking.slot,
+      preferredDate: preferredDate,
+      preferredTime: preferredSlotInfo ? preferredSlotInfo[1] : "",
+      spreadsheetUrl: spreadsheet.getUrl()
+    };
+    const rowValues = [
+      requestRecord.requestId,
+      requestRecord.bookingId,
+      new Date(),
+      safeCell_(requestRecord.email),
+      requestRecord.requestType,
+      requestRecord.currentDate,
+      requestRecord.currentTime,
+      requestRecord.preferredDate,
+      requestRecord.preferredTime,
+      "PENDING"
+    ];
+    changeSheet.getRange(changeSheet.getLastRow() + 1, 1, 1, rowValues.length)
+      .setValues([rowValues]);
+  } finally {
+    lock.releaseLock();
+  }
+
+  return {
+    ok: true,
+    requestId: requestRecord.requestId,
+    notificationSent: notifyAdminChangeRequest_(requestRecord)
+  };
+}
+
+function notifyAdminChangeRequest_(request) {
+  const properties = PropertiesService.getScriptProperties();
+  const adminEmail = properties.getProperty("ADMIN_EMAIL") || "stepupphysioathome@gmail.com";
+  try {
+    MailApp.sendEmail({
+      to: adminEmail,
+      subject: "Appointment change request: " + request.requestType,
+      body: [
+        "A patient has requested an appointment change. The existing booking has not been changed.",
+        "",
+        "Request ID: " + request.requestId,
+        "Booking ID: " + request.bookingId,
+        "Request: " + request.requestType,
+        "Patient email: " + request.email,
+        "Current appointment: " + request.currentDate + ", " + request.currentTime,
+        request.preferredDate
+          ? "Preferred new time: " + request.preferredDate + ", " + request.preferredTime
+          : "",
+        "",
+        "Review the Appointment Change Requests tab, then update the booking in the appropriate appointment tab.",
+        "Mark the change request COMPLETED or DECLINED after processing.",
+        request.spreadsheetUrl
+      ].filter((line) => line !== "").join("\n")
+    });
+    return true;
+  } catch (error) {
+    console.error("Admin booking change notification failed: " + safeMessage_(error));
+    return false;
   }
 }
 
@@ -773,6 +1099,35 @@ function notifyPatient_(booking, status) {
     return true;
   } catch (error) {
     console.error("Patient status email failed: " + safeMessage_(error));
+    return false;
+  }
+}
+
+function notifyPatientReminder_(booking) {
+  if (!booking.email) return false;
+  try {
+    MailApp.sendEmail({
+      to: booking.email,
+      subject: "Reminder: your physiotherapy appointment is coming up",
+      body: [
+        "Hello " + booking.name + ",",
+        "",
+        "This is a reminder about your confirmed home physiotherapy appointment.",
+        "यह आपकी पक्की घर पर फिजियोथेरेपी अपॉइंटमेंट के लिए एक रिमाइंडर है।",
+        "",
+        "Appointment date / तारीख: " + booking.date,
+        "Appointment time / समय: " + booking.slot,
+        "Booking ID / बुकिंग ID: " + booking.id,
+        "",
+        "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id),
+        "",
+        "Step Up Physio At Home"
+      ].join("\n"),
+      name: "Step Up Physio At Home"
+    });
+    return true;
+  } catch (error) {
+    console.error("Appointment reminder email failed: " + safeMessage_(error));
     return false;
   }
 }

@@ -164,7 +164,10 @@ function requestAvailableSlots(date) {
         reject(new Error(result && result.error ? result.error : "Could not load available times."));
         return;
       }
-      resolve(result.slots);
+      resolve({
+        slots: result.slots,
+        suggestions: Array.isArray(result.suggestions) ? result.suggestions : []
+      });
     };
     script.onerror = () => {
       cleanup();
@@ -175,11 +178,46 @@ function requestAvailableSlots(date) {
   });
 }
 
+function renderNearbyDateSuggestions(suggestions) {
+  const container = document.getElementById("nearbyDateSuggestions");
+  const options = document.getElementById("nearbyDateOptions");
+  const dateInput = document.getElementById("patientDate");
+  if (!container || !options || !dateInput) return;
+
+  options.replaceChildren();
+  if (!suggestions.length) {
+    container.classList.add("hidden");
+    return;
+  }
+
+  const language = window.stepUpLanguage ? window.stepUpLanguage() : "en";
+  suggestions.forEach((suggestion) => {
+    const button = document.createElement("button");
+    const date = new Date(`${suggestion.date}T12:00:00`);
+    const dateLabel = date.toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN", {
+      weekday: "short",
+      day: "numeric",
+      month: "short"
+    });
+    const slotLabel = bookingText("booking.nearbySlots", `${suggestion.slotCount} slots`, suggestion.slotCount);
+    button.type = "button";
+    button.textContent = `${dateLabel} · ${slotLabel}`;
+    button.className = "rounded-lg border border-teal-500/60 px-3 py-2 text-xs font-bold text-teal-100 hover:bg-teal-800";
+    button.addEventListener("click", () => {
+      dateInput.value = suggestion.date;
+      dateInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    options.appendChild(button);
+  });
+  container.classList.remove("hidden");
+}
+
 async function refreshAvailableSlots(date, preserveSelection = false) {
   const slotSelect = document.getElementById("patientSlot");
   const statusEl = document.getElementById("slotAvailabilityStatus");
   if (!slotSelect || !statusEl) return;
 
+  renderNearbyDateSuggestions([]);
   const selectedSlot = preserveSelection ? slotSelect.value : "";
   const requestSequence = ++availabilityRequestSequence;
   slotSelect.disabled = true;
@@ -193,8 +231,9 @@ async function refreshAvailableSlots(date, preserveSelection = false) {
   }
 
   try {
-    const slots = await requestAvailableSlots(date);
+    const availability = await requestAvailableSlots(date);
     if (requestSequence !== availabilityRequestSequence) return;
+    const slots = availability.slots;
     slotSelect.replaceChildren(new Option(bookingText("booking.slotSelect", "Select an available time"), ""));
     slots.forEach((slot) => {
       slotSelect.add(new Option(slot.label, slot.value));
@@ -203,6 +242,7 @@ async function refreshAvailableSlots(date, preserveSelection = false) {
       slotSelect.value = selectedSlot;
     }
     slotSelect.disabled = slots.length === 0;
+    renderNearbyDateSuggestions(slots.length ? [] : availability.suggestions);
     statusEl.textContent = slots.length
       ? bookingText(
         "booking.available",
@@ -283,7 +323,15 @@ function initBookingStatus() {
   const emailInput = document.getElementById("statusEmail");
   const statusMessage = document.getElementById("statusLookupMessage");
   const details = document.getElementById("bookingStatusDetails");
+  const changeForm = document.getElementById("bookingChangeRequestForm");
+  const changeType = document.getElementById("statusChangeType");
+  const preferredFields = document.getElementById("statusChangePreferredFields");
+  const preferredDate = document.getElementById("statusChangeDate");
+  const preferredTime = document.getElementById("statusChangeTime");
+  const changeEmail = document.getElementById("statusChangeEmail");
+  const changeMessage = document.getElementById("statusChangeRequestMessage");
   const submitButton = form.querySelector('button[type="submit"]');
+  const changeSubmitButton = changeForm && changeForm.querySelector('button[type="submit"]');
   const queryBookingId = new URLSearchParams(window.location.search).get("bookingId");
   const emailField = emailInput && emailInput.closest("div");
   if (bookingIdInput && queryBookingId) {
@@ -307,6 +355,19 @@ function initBookingStatus() {
     const copy = statusCopy[details.dataset.status] || ["status.unknown", "The clinic has updated this booking. Contact the clinic if you need help."];
     document.getElementById("bookingStatusValue").textContent = localized(copy[0], copy[1]);
   };
+  const updatePreferredFields = () => {
+    const needsPreferredTime = changeType && changeType.value === "RESCHEDULE";
+    if (preferredFields) preferredFields.classList.toggle("hidden", !needsPreferredTime);
+    if (preferredDate) {
+      preferredDate.required = Boolean(needsPreferredTime);
+      if (needsPreferredTime) preferredDate.min = localDateString();
+    }
+    if (preferredTime) preferredTime.required = Boolean(needsPreferredTime);
+  };
+  if (changeType) {
+    changeType.addEventListener("change", updatePreferredFields);
+    updatePreferredFields();
+  }
   document.addEventListener("stepup-language-change", renderStatusCopy);
 
   const checkStatus = async () => {
@@ -340,6 +401,11 @@ function initBookingStatus() {
       renderStatusCopy();
       document.getElementById("bookingDateValue").textContent = result.date;
       document.getElementById("bookingTimeValue").textContent = result.slot;
+      if (changeForm) {
+        const canRequestChange = result.status === "PENDING" || result.status === "CONFIRMED";
+        changeForm.classList.toggle("hidden", !canRequestChange);
+        if (changeEmail && emailInput.value.trim()) changeEmail.value = emailInput.value.trim();
+      }
       details.classList.remove("hidden");
       statusMessage.classList.add("hidden");
 
@@ -365,6 +431,47 @@ function initBookingStatus() {
     event.preventDefault();
     await checkStatus();
   });
+
+  if (changeForm) {
+    changeForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!bookingIdInput || !changeType || !changeEmail || !changeMessage) return;
+
+      changeMessage.textContent = localized("status.changeSending", "Sending your request...");
+      changeMessage.classList.remove("hidden");
+      if (changeSubmitButton) changeSubmitButton.disabled = true;
+      try {
+        const result = await submitAppointmentRequest({
+          bookingId: bookingIdInput.value.trim(),
+          email: changeEmail.value.trim(),
+          requestType: changeType.value,
+          preferredDate: preferredDate ? preferredDate.value : "",
+          preferredSlot: preferredTime ? preferredTime.value : "",
+          consent: document.getElementById("statusChangeConsent").checked
+        }, "changeRequest");
+        if (!result || !result.ok) {
+          changeMessage.textContent = result && result.code === "CHANGE_REQUEST_PENDING"
+            ? localized("status.changePending", "A request for this booking is already waiting for the clinic. Please wait for their response.")
+            : localized(
+              "status.changeError",
+              result && result.error ? result.error : "We couldn't send the request. Check the details or call the clinic."
+            );
+          return;
+        }
+
+        changeMessage.textContent = result.notificationSent === false
+          ? localized("status.changeDoneNoEmail", "Your request was saved, but the clinic may not have received an email alert. Please call to confirm.")
+          : localized("status.changeDone", "Your request was sent to the clinic. The existing booking has not changed; the clinic will contact you.");
+        changeForm.reset();
+        updatePreferredFields();
+      } catch (error) {
+        console.error("Booking change request failed:", error);
+        changeMessage.textContent = localized("status.changeError", "We couldn't send the request. Check the details or call the clinic.");
+      } finally {
+        if (changeSubmitButton) changeSubmitButton.disabled = false;
+      }
+    });
+  }
 
   if (queryBookingId && bookingIdInput && bookingIdInput.checkValidity()) checkStatus();
 }
