@@ -459,9 +459,29 @@ function initBookingStatus() {
           return;
         }
 
-        changeMessage.textContent = result.notificationSent === false
-          ? localized("status.changeDoneNoEmail", "Your request was saved, but the clinic may not have received an email alert. Please call to confirm.")
-          : localized("status.changeDone", "Your request was sent to the clinic. The existing booking has not changed; the clinic will contact you.");
+        const patientReceiptFailed = result.patientReceiptSent !== true;
+        const adminNotificationFailed = result.notificationSent === false;
+        if (patientReceiptFailed && adminNotificationFailed) {
+          changeMessage.textContent = localized(
+            "status.changeBothEmailError",
+            "Your request was saved, but neither email could be confirmed. Please call the clinic to verify it was received."
+          );
+        } else if (patientReceiptFailed) {
+          changeMessage.textContent = localized(
+            "status.changeReceiptError",
+            "Your request was sent to the clinic, but we couldn't confirm a receipt email to you. The existing booking is unchanged."
+          );
+        } else if (adminNotificationFailed) {
+          changeMessage.textContent = localized(
+            "status.changeDoneNoEmail",
+            "Your request is recorded and a receipt was emailed to you, but the clinic may not have received an alert. Please call to confirm."
+          );
+        } else {
+          changeMessage.textContent = localized(
+            "status.changeDone",
+            "Your request was sent to the clinic and a receipt email was sent to you. The existing booking has not changed."
+          );
+        }
         changeForm.reset();
         updatePreferredFields();
       } catch (error) {
@@ -1268,7 +1288,27 @@ async function handleAppointmentSubmit(e) {
     }
 
     if (bookingFeedback) {
-      if (result.notificationSent === false) {
+      const patientReceiptFailed = result.patientReceiptSent !== true;
+      const adminNotificationFailed = result.notificationSent === false;
+      if (patientReceiptFailed && adminNotificationFailed) {
+        showBookingStatusLink(
+          bookingFeedback,
+          bookingText(
+            "booking.bothEmailError",
+            "Your request was saved, but neither email could be confirmed. Save your booking ID and call the clinic to verify it was received."
+          ),
+          result.bookingId
+        );
+      } else if (patientReceiptFailed) {
+        showBookingStatusLink(
+          bookingFeedback,
+          bookingText(
+            "booking.receiptEmailError",
+            "Your request was saved, but we couldn't confirm that a receipt email was sent. Save your booking ID and call the clinic if needed."
+          ),
+          result.bookingId
+        );
+      } else if (adminNotificationFailed) {
         showBookingStatusLink(
           bookingFeedback,
           bookingText(
@@ -1282,7 +1322,7 @@ async function handleAppointmentSubmit(e) {
           bookingFeedback,
           bookingText(
             "booking.received",
-            "Your request was sent to the clinic. The selected time is held for up to 60 minutes. It is not confirmed until the clinic approves it; decision updates will be emailed."
+            "Your request was sent to the clinic and a receipt email was sent. The selected time is held for up to 60 minutes. This is not an appointment confirmation; the clinic will email its decision."
           ),
           result.bookingId
         );

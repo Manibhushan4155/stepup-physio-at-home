@@ -1,6 +1,6 @@
 # Appointment schedule backend setup
 
-The website's static frontend cannot safely reserve a slot by reading a private Google Sheet directly. This Apps Script provides the availability check and nearby-date suggestions, atomic slot hold, automatic expiry, minimal booking-status lookup, cancellation/rescheduling requests, a 24-hour appointment reminder, admin request emails, and patient status emails.
+The website's static frontend cannot safely reserve a slot by reading a private Google Sheet directly. This Apps Script provides the availability check and nearby-date suggestions, atomic slot hold, automatic expiry, minimal booking-status lookup, cancellation/rescheduling requests, immediate patient request receipts, a 24-hour appointment reminder, admin request emails, and patient status emails.
 
 ## 1. Add the script to the clinic spreadsheet
 
@@ -24,7 +24,9 @@ For an existing installation, update the script and deploy a new web-app version
 
 The public endpoint exposes busy time slots and nearby available dates, accepts validated booking requests, and supports a limited status lookup. Opening the private status link checks the random booking ID automatically and returns only status, date and time. If checking manually, the patient must enter both the booking ID and the email used for the request. Anyone with the private link can see these limited details, so patients should not share it. After submitting, the patient sees the booking ID and status link on the page. The patient is emailed only after a booking decision; each decision email includes the appointment details and status link. New bookings go to `Appointment Requests` as `PENDING`. Pending rows hold a slot for 60 minutes; a five-minute time trigger marks expired rows `EXPIRED`, leaves them in `Appointment Requests`, and releases the slot. A status lookup also checks for an elapsed hold.
 
-The existing five-minute trigger also sends at most one reminder email per run for a confirmed appointment whose start time is within the next 24 hours. Attempts and results are recorded in the automatically created `Appointment Reminder Log` tab, and a successful reminder is not sent again. No additional trigger or setup run is needed. A patient may submit a cancellation or rescheduling request from the status page after verifying the booking ID and email. Requests are stored in the automatically created `Appointment Change Requests` tab, and an admin email is sent. Submitting a request does not change or release the existing booking or reserve a replacement time.
+Patients receive an email receipt after a booking request is saved; it includes the booking reference, requested date/time, and a status link. It explicitly says the appointment is not confirmed until the clinic approves it. Change-request receipts likewise confirm only that the request was received, not that the existing appointment was cancelled or changed.
+
+The existing five-minute trigger also sends at most one reminder email per run for a confirmed appointment whose start time is within the next 24 hours. Attempts and results are recorded in the automatically created `Appointment Reminder Log` tab, and a successful reminder is not sent again. No additional trigger or setup run is needed. A patient may submit a cancellation or rescheduling request from the status page after verifying the booking ID and email. Requests are stored in the automatically created `Appointment Change Requests` tab, and both the patient and admin receive an email receipt/alert. Submitting a request does not change or release the existing booking or reserve a replacement time.
 
 Patient email is sent by Apps Script, not by the static website. By default, the sender is the Google account that owns/runs the script, displayed as **Step Up Physio At Home**. To use Google's generic no-reply sender:
 
@@ -64,7 +66,7 @@ For an existing web app deployment, select **Deploy → Manage deployments**, ed
 
 ## Admin workflow
 
-- New booking requests are saved in `Appointment Requests` as `PENDING` and trigger one admin email. The patient sees the booking ID and private status-check link on the submission page; a patient email is sent only after a status decision.
+- New booking requests are saved in `Appointment Requests` as `PENDING` and trigger one admin email plus an immediate patient receipt email. The patient sees the booking ID and private status-check link on the submission page and receives another email after a status decision.
 - Change a request's status to `CONFIRMED` to move it to `Confirmed Appointments`; it is removed from `Appointment Requests` and its hold-expiry value is cleared.
 - Requests marked `DECLINED`, `CANCELLED`, `EXPIRED`, or `CONFLICT` stay in `Appointment Requests` with that status. Declined, cancelled, and expired requests release the slot.
 - To cancel an already-confirmed appointment, change its status to `CANCELLED` in `Confirmed Appointments`; the record stays there for reference and the slot is released.

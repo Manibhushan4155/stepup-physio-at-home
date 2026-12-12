@@ -401,6 +401,7 @@ function doPost(event) {
       if (parameters.website) throw new Error("Invalid request.");
       result = reserveAppointment_(payload);
       if (result.ok) {
+        result.patientReceiptSent = notifyPatientBookingReceipt_(result.booking);
         result.notificationSent = notifyAdmin_(result.booking);
         result.whatsappNotification = notifyAdminWhatsApp_(result.booking);
         result.bookingId = result.booking.id;
@@ -720,10 +721,13 @@ function submitBookingChangeRequest_(input) {
     lock.releaseLock();
   }
 
+  const patientReceiptSent = notifyPatientChangeRequestReceipt_(requestRecord);
+  const notificationSent = notifyAdminChangeRequest_(requestRecord);
   return {
     ok: true,
     requestId: requestRecord.requestId,
-    notificationSent: notifyAdminChangeRequest_(requestRecord)
+    patientReceiptSent: patientReceiptSent,
+    notificationSent: notificationSent
   };
 }
 
@@ -754,6 +758,77 @@ function notifyAdminChangeRequest_(request) {
     return true;
   } catch (error) {
     console.error("Admin booking change notification failed: " + safeMessage_(error));
+    return false;
+  }
+}
+
+function notifyPatientBookingReceipt_(booking) {
+  return sendPatientReceiptEmail_({
+    to: booking.email,
+    subject: "We received your physiotherapy appointment request",
+    body: [
+      "Hello " + booking.name + ",",
+      "",
+      "We received your home physiotherapy appointment request.",
+      "हमें घर पर फिजियोथेरेपी अपॉइंटमेंट के लिए आपका अनुरोध मिल गया है।",
+      "",
+      "This is a request receipt, not an appointment confirmation. Your selected time is held for up to " +
+        APPOINTMENT_HOLD_MINUTES + " minutes while the clinic reviews it.",
+      "यह केवल अनुरोध मिलने की पुष्टि है, अपॉइंटमेंट पक्की होने की नहीं। क्लिनिक की समीक्षा के दौरान आपका चुना समय अधिकतम " +
+        APPOINTMENT_HOLD_MINUTES + " मिनट तक रोका जाएगा।",
+      "",
+      "Booking ID / बुकिंग ID: " + booking.id,
+      "Requested date / तारीख: " + booking.date,
+      "Requested time / समय: " + booking.slot,
+      "",
+      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(booking.id),
+      "",
+      "Step Up Physio At Home"
+    ].join("\n"),
+    name: "Step Up Physio At Home"
+  }, "Patient booking receipt email failed");
+}
+
+function notifyPatientChangeRequestReceipt_(request) {
+  const requestLabel = request.requestType === "CANCEL"
+    ? "cancellation"
+    : "rescheduling";
+  const requestLabelHindi = request.requestType === "CANCEL"
+    ? "रद्द करने"
+    : "समय बदलने";
+  return sendPatientReceiptEmail_({
+    to: request.email,
+    subject: "We received your appointment change request",
+    body: [
+      "Hello,",
+      "",
+      "We received your " + requestLabel + " request. This is a receipt only; it does not cancel or change your existing appointment. The clinic will review the request and contact you.",
+      "हमें आपका अपॉइंटमेंट " + requestLabelHindi + " का अनुरोध मिल गया है। यह केवल मिलने की पुष्टि है; आपकी मौजूदा अपॉइंटमेंट अभी नहीं बदली है। क्लिनिक अनुरोध की समीक्षा करके आपसे संपर्क करेगा।",
+      "",
+      "Request ID / अनुरोध ID: " + request.requestId,
+      "Booking ID / बुकिंग ID: " + request.bookingId,
+      "Current appointment / मौजूदा अपॉइंटमेंट: " + request.currentDate + ", " + request.currentTime,
+      request.preferredDate
+        ? "Preferred new time / नया पसंदीदा समय: " + request.preferredDate + ", " + request.preferredTime
+        : "",
+      "",
+      "Check your booking status / अपनी बुकिंग की स्थिति देखें: " + bookingStatusUrl_(request.bookingId),
+      "",
+      "Step Up Physio At Home"
+    ].filter((line) => line !== "").join("\n"),
+    name: "Step Up Physio At Home"
+  }, "Patient booking change receipt email failed");
+}
+
+function sendPatientReceiptEmail_(emailOptions, failureMessage) {
+  try {
+    if (PropertiesService.getScriptProperties().getProperty("PATIENT_EMAIL_NO_REPLY") === "true") {
+      emailOptions.noReply = true;
+    }
+    MailApp.sendEmail(emailOptions);
+    return true;
+  } catch (error) {
+    console.error(failureMessage + ": " + safeMessage_(error));
     return false;
   }
 }
