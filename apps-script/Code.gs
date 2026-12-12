@@ -4,10 +4,13 @@ const APPOINTMENT_CONFIRMED_SHEET_NAME = "Confirmed Appointments";
 const APPOINTMENT_CHANGE_REQUESTS_SHEET_NAME = "Appointment Change Requests";
 const APPOINTMENT_REMINDER_LOG_SHEET_NAME = "Appointment Reminder Log";
 const APPOINTMENT_COMPLETION_LOG_SHEET_NAME = "Appointment Completion Email Log";
+const APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME = "Appointment Confirmation Email Queue";
 const LEGACY_MASTER_SHEET_NAME = "All Details";
 const APPOINTMENT_STATUSES = ["PENDING", "CONFIRMED", "DECLINED", "CANCELLED", "EXPIRED", "CONFLICT"];
 const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED", "COMPLETED"];
 const APPOINTMENT_COMPLETION_LOG_HEADERS = ["Booking ID", "Attempted At", "Patient Email", "Status"];
+const APPOINTMENT_CONFIRMATION_QUEUE_HEADERS = ["Booking ID", "Scheduled At", "Status", "Updated At"];
+const APPOINTMENT_CONFIRMATION_DELAY_MINUTES = 5;
 const APPOINTMENT_CHANGE_REQUEST_HEADERS = [
   "Request ID", "Booking ID", "Requested At", "Patient Email", "Request Type",
   "Current Date", "Current Time", "Preferred Date", "Preferred Time", "Status"
@@ -103,6 +106,7 @@ function setupAppointmentsSheet() {
         .everyMinutes(5)
         .create();
     }
+    ensureDelayedConfirmationEmailTrigger_();
     return "Appointment Requests and Confirmed Appointments tabs are ready; the All Details tab was removed.";
   } finally {
     lock.releaseLock();
@@ -212,6 +216,143 @@ function expirePendingAppointmentRequests() {
     lock.releaseLock();
   }
   sendOneAppointmentReminder_(new Date());
+}
+
+function ensureDelayedConfirmationEmailTrigger_() {
+  const hasTrigger = ScriptApp.getProjectTriggers().some((trigger) =>
+    trigger.getHandlerFunction() === "sendDueConfirmationEmails"
+  );
+  if (!hasTrigger) {
+    ScriptApp.newTrigger("sendDueConfirmationEmails")
+      .timeBased()
+      .everyMinutes(1)
+      .create();
+  }
+}
+
+function queueAppointmentConfirmationEmail_(spreadsheet, bookingId, now) {
+  ensureDelayedConfirmationEmailTrigger_();
+  const queueSheet = getOrCreateAuxiliarySheet_(
+    spreadsheet,
+    APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME,
+    APPOINTMENT_CONFIRMATION_QUEUE_HEADERS
+  );
+  const lastRow = queueSheet.getLastRow();
+  if (lastRow > 1) {
+    const alreadyQueued = queueSheet.getRange(
+      2, 1, lastRow - 1, APPOINTMENT_CONFIRMATION_QUEUE_HEADERS.length
+    ).getValues().some((row) =>
+      String(row[0] || "") === bookingId &&
+      ["PENDING", "SENDING"].includes(String(row[2] || "").toUpperCase())
+    );
+    if (alreadyQueued) return;
+  }
+  const scheduledAt = new Date(now.getTime() + APPOINTMENT_CONFIRMATION_DELAY_MINUTES * 60 * 1000);
+  queueSheet.getRange(lastRow + 1, 1, 1, APPOINTMENT_CONFIRMATION_QUEUE_HEADERS.length)
+    .setValues([[bookingId, scheduledAt, "PENDING", now]]);
+}
+
+function cancelPendingConfirmationEmail_(spreadsheet, bookingId, now) {
+  const queueSheet = spreadsheet.getSheetByName(APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME);
+  if (!queueSheet) return false;
+  getOrCreateAuxiliarySheet_(
+    spreadsheet,
+    APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME,
+    APPOINTMENT_CONFIRMATION_QUEUE_HEADERS
+  );
+  const lastRow = queueSheet.getLastRow();
+  if (lastRow < 2) return false;
+  let cancelled = false;
+  queueSheet.getRange(2, 1, lastRow - 1, APPOINTMENT_CONFIRMATION_QUEUE_HEADERS.length)
+    .getValues()
+    .forEach((row, index) => {
+      if (String(row[0] || "") !== bookingId ||
+          String(row[2] || "").toUpperCase() !== "PENDING") return;
+      queueSheet.getRange(index + 2, 3).setValue("CANCELLED");
+      queueSheet.getRange(index + 2, 4).setValue(now);
+      cancelled = true;
+    });
+  return cancelled;
+}
+
+function sendDueConfirmationEmails() {
+  const lock = LockService.getScriptLock();
+  const jobs = [];
+  const adminAlerts = [];
+  let queueSheet;
+  lock.waitLock(10000);
+  try {
+    const sheets = getAppointmentSheets_();
+    queueSheet = getOrCreateAuxiliarySheet_(
+      sheets.confirmed.getParent(),
+      APPOINTMENT_CONFIRMATION_QUEUE_SHEET_NAME,
+      APPOINTMENT_CONFIRMATION_QUEUE_HEADERS
+    );
+    const now = new Date();
+    const lastRow = queueSheet.getLastRow();
+    if (lastRow < 2) return;
+    const queueRows = queueSheet.getRange(
+      2, 1, lastRow - 1, APPOINTMENT_CONFIRMATION_QUEUE_HEADERS.length
+    ).getValues();
+    const seenBookingIds = new Set();
+    queueRows.forEach((row, index) => {
+      const queueRow = index + 2;
+      const bookingId = String(row[0] || "");
+      if (!bookingId || String(row[2] || "").toUpperCase() !== "PENDING") return;
+      if (seenBookingIds.has(bookingId)) {
+        queueSheet.getRange(queueRow, 3).setValue("CANCELLED");
+        queueSheet.getRange(queueRow, 4).setValue(now);
+        return;
+      }
+      seenBookingIds.add(bookingId);
+      const scheduledAt = row[1] instanceof Date ? row[1].getTime() : new Date(row[1]).getTime();
+      if (!Number.isFinite(scheduledAt)) {
+        queueSheet.getRange(queueRow, 3).setValue("FAILED");
+        queueSheet.getRange(queueRow, 4).setValue(now);
+        adminAlerts.push("A delayed confirmation email has an invalid scheduled time. Check the Appointment Confirmation Email Queue tab.");
+        return;
+      }
+      if (scheduledAt > now.getTime()) return;
+
+      const record = findBookingRecord_(sheets, bookingId);
+      if (!record || record.sheet !== sheets.confirmed ||
+          String(record.values[STATUS_INDEX] || "").toUpperCase() !== "CONFIRMED") {
+        queueSheet.getRange(queueRow, 3).setValue("CANCELLED");
+        queueSheet.getRange(queueRow, 4).setValue(now);
+        return;
+      }
+      queueSheet.getRange(queueRow, 3).setValue("SENDING");
+      queueSheet.getRange(queueRow, 4).setValue(now);
+      jobs.push({ booking: bookingFromRow_(record.values), queueRow: queueRow });
+    });
+  } finally {
+    lock.releaseLock();
+  }
+
+  adminAlerts.forEach((message) => sendAdminStatusAlert_(message));
+  jobs.forEach((job) => {
+    const emailSent = notifyPatient_(job.booking, "CONFIRMED");
+    let logError = "";
+    lock.waitLock(10000);
+    try {
+      queueSheet.getRange(job.queueRow, 3).setValue(emailSent ? "SENT" : "FAILED");
+      queueSheet.getRange(job.queueRow, 4).setValue(new Date());
+    } catch (error) {
+      logError = safeMessage_(error);
+      console.error("Could not update the confirmation email queue: " + logError);
+    } finally {
+      lock.releaseLock();
+    }
+    if (!emailSent) {
+      sendAdminStatusAlert_(
+        "A confirmed appointment email could not be sent. Please contact the patient directly."
+      );
+    } else if (logError) {
+      sendAdminStatusAlert_(
+        "A confirmation email was sent, but its queue status could not be updated. Check the Appointment Confirmation Email Queue tab."
+      );
+    }
+  });
 }
 
 function getOrCreateAuxiliarySheet_(spreadsheet, sheetName, headers) {
@@ -1077,7 +1218,12 @@ function handleAppointmentStatusEdit(event) {
         }
         bookingSheet.deleteRow(currentRow);
         if (String(event.oldValue || "").toUpperCase() !== "CONFIRMED") {
-          patientNotification = { booking: bookingFromRow_(rowValues), status: "CONFIRMED" };
+          try {
+            queueAppointmentConfirmationEmail_(bookingSheet.getParent(), bookingId, now);
+          } catch (error) {
+            console.error("Could not schedule the confirmation email: " + safeMessage_(error));
+            alertMessage = "The appointment was confirmed, but its delayed confirmation email could not be scheduled. Please contact the patient directly.";
+          }
         }
       }
     } else if (sheetName === APPOINTMENT_REQUESTS_SHEET_NAME) {
@@ -1141,12 +1287,28 @@ function handleAppointmentStatusEdit(event) {
           alertMessage = "A cancelled appointment could not be re-confirmed because the slot is no longer available.";
         } else {
           if (previousStatus !== "CONFIRMED") {
-            patientNotification = { booking: bookingFromRow_(rowValues), status: "CONFIRMED" };
+            try {
+              queueAppointmentConfirmationEmail_(bookingSheet.getParent(), bookingId, now);
+            } catch (error) {
+              console.error("Could not schedule the confirmation email: " + safeMessage_(error));
+              alertMessage = "The appointment was re-confirmed, but its delayed confirmation email could not be scheduled. Please contact the patient directly.";
+            }
           }
         }
       } else if (requestedStatus === "CANCELLED") {
         if (previousStatus !== "CANCELLED") {
-          patientNotification = { booking: bookingFromRow_(rowValues), status: "CANCELLED" };
+          let confirmationWasPending = false;
+          try {
+            confirmationWasPending = cancelPendingConfirmationEmail_(
+              bookingSheet.getParent(), bookingId, now
+            );
+          } catch (error) {
+            console.error("Could not check the delayed confirmation queue: " + safeMessage_(error));
+            alertMessage = "The appointment was cancelled, but its delayed confirmation queue could not be checked. Please verify the email queue.";
+          }
+          if (!confirmationWasPending) {
+            patientNotification = { booking: bookingFromRow_(rowValues), status: "CANCELLED" };
+          }
         }
       }
     }
