@@ -1,4 +1,5 @@
 const APPOINTMENT_API_URL = window.STEPUP_APPOINTMENT_API_URL || "";
+let appointmentWizardController = null;
 
 function bookingText(key, fallback, values) {
   return window.stepUpText ? window.stepUpText(key, values, fallback) : fallback;
@@ -58,6 +59,7 @@ async function loadSections() {
   }));
 
   if (window.applyStepUpLanguage) window.applyStepUpLanguage(document);
+  appointmentWizardController = initAppointmentWizard();
   // Load the map library only when the booking map is close to the viewport.
   initLazyInteractiveMap();
   initCardSliders();
@@ -131,7 +133,7 @@ function initBookingSchedule() {
   dateInput.addEventListener("change", () => refreshAvailableSlots(dateInput.value));
   document.addEventListener("stepup-language-change", () => {
     if (dateInput.value) {
-      refreshAvailableSlots(dateInput.value);
+      refreshAvailableSlots(dateInput.value, true);
     } else {
       statusEl.textContent = bookingText("booking.chooseDate", "Choose a date to check available times.");
     }
@@ -173,11 +175,12 @@ function requestAvailableSlots(date) {
   });
 }
 
-async function refreshAvailableSlots(date) {
+async function refreshAvailableSlots(date, preserveSelection = false) {
   const slotSelect = document.getElementById("patientSlot");
   const statusEl = document.getElementById("slotAvailabilityStatus");
   if (!slotSelect || !statusEl) return;
 
+  const selectedSlot = preserveSelection ? slotSelect.value : "";
   const requestSequence = ++availabilityRequestSequence;
   slotSelect.disabled = true;
   slotSelect.replaceChildren(new Option(bookingText("booking.checking", "Checking available times..."), ""));
@@ -196,6 +199,9 @@ async function refreshAvailableSlots(date) {
     slots.forEach((slot) => {
       slotSelect.add(new Option(slot.label, slot.value));
     });
+    if (selectedSlot && slots.some((slot) => slot.value === selectedSlot)) {
+      slotSelect.value = selectedSlot;
+    }
     slotSelect.disabled = slots.length === 0;
     statusEl.textContent = slots.length
       ? bookingText(
@@ -847,9 +853,196 @@ function addPatientReview(e) {
   toggleReviewBox();
 }
 
+function getSelectedProblemSummary() {
+  const selectedProblems = [];
+  document.querySelectorAll('input[name="problemOption"]:checked').forEach((checkbox) => {
+    selectedProblems.push(checkbox.value);
+  });
+
+  const otherCheck = document.getElementById("otherProblemCheck");
+  const otherTextEl = document.getElementById("otherProblemText");
+  const otherText = otherTextEl ? otherTextEl.value.trim() : "";
+  if (otherCheck && otherCheck.checked && otherText) {
+    selectedProblems.push(`Other: ${otherText}`);
+  }
+
+  return selectedProblems.join(", ");
+}
+
+function initAppointmentWizard() {
+  const form = document.getElementById("appointmentForm");
+  if (!form) return null;
+
+  const steps = Array.from(form.querySelectorAll("[data-booking-step]"));
+  const stepLabel = document.getElementById("bookingStepLabel");
+  const progressTrack = document.getElementById("bookingProgressTrack");
+  const progressBar = document.getElementById("bookingProgressBar");
+  const backButton = document.getElementById("bookingBackButton");
+  const nextButton = document.getElementById("bookingNextButton");
+  const submitButton = document.getElementById("bookingSubmitButton");
+  if (!steps.length || !stepLabel || !progressTrack || !progressBar || !backButton || !nextButton || !submitButton) {
+    return null;
+  }
+
+  let currentStep = 0;
+  const problemError = document.getElementById("bookingProblemError");
+  const slotError = document.getElementById("bookingSlotError");
+
+  const updateReview = () => {
+    const selectedPlan = document.getElementById("selectedPlan");
+    const otherPlan = document.getElementById("otherPlanText");
+    const dateInput = document.getElementById("patientDate");
+    const slotSelect = document.getElementById("patientSlot");
+    const dateValue = dateInput ? dateInput.value : "";
+    const language = window.stepUpLanguage ? window.stepUpLanguage() : "en";
+    const formattedDate = dateValue
+      ? new Date(dateValue + "T00:00:00").toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN", {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      })
+      : "";
+    const planValue = selectedPlan && selectedPlan.value
+      ? selectedPlan.value === "Other"
+        ? (otherPlan && otherPlan.value.trim() ? otherPlan.value.trim() : "Other")
+        : selectedPlan.value
+      : bookingText("booking.review.noPlan", "No plan selected");
+    const slotValue = slotSelect && slotSelect.selectedIndex >= 0
+      ? slotSelect.options[slotSelect.selectedIndex].textContent
+      : "";
+    const values = {
+      bookingReviewName: document.getElementById("patientName").value.trim(),
+      bookingReviewPhone: document.getElementById("patientPhone").value.trim(),
+      bookingReviewEmail: document.getElementById("patientEmail").value.trim(),
+      bookingReviewProblem: getSelectedProblemSummary(),
+      bookingReviewDate: [formattedDate, slotValue].filter(Boolean).join(" · "),
+      bookingReviewPlan: planValue,
+      bookingReviewAddress: document.getElementById("patientLocation").value.trim()
+    };
+
+    Object.keys(values).forEach((id) => {
+      const target = document.getElementById(id);
+      if (target) target.textContent = values[id];
+    });
+  };
+
+  const showStep = (index) => {
+    currentStep = Math.max(0, Math.min(index, steps.length - 1));
+    steps.forEach((step, stepIndex) => {
+      const isCurrent = stepIndex === currentStep;
+      step.hidden = !isCurrent;
+      step.classList.toggle("hidden", !isCurrent);
+      if (isCurrent) {
+        step.setAttribute("aria-current", "step");
+      } else {
+        step.removeAttribute("aria-current");
+      }
+    });
+
+    const title = steps[currentStep].querySelector("[data-booking-step-title]");
+    const titleText = title ? title.textContent.trim() : "";
+    stepLabel.textContent = bookingText(
+      "booking.stepProgress",
+      `Step ${currentStep + 1} of ${steps.length}: ${titleText}`,
+      { current: currentStep + 1, total: steps.length, title: titleText }
+    );
+    progressTrack.setAttribute("aria-valuemax", String(steps.length));
+    progressTrack.setAttribute("aria-valuenow", String(currentStep + 1));
+    progressBar.style.width = `${((currentStep + 1) / steps.length) * 100}%`;
+    backButton.hidden = currentStep === 0;
+    backButton.classList.toggle("hidden", currentStep === 0);
+    nextButton.hidden = currentStep === steps.length - 1;
+    nextButton.classList.toggle("hidden", currentStep === steps.length - 1);
+    submitButton.hidden = currentStep !== steps.length - 1;
+    submitButton.classList.toggle("hidden", currentStep !== steps.length - 1);
+
+    if (currentStep === 2 && map) {
+      window.setTimeout(() => map.invalidateSize(), 300);
+    }
+    if (currentStep === steps.length - 1) updateReview();
+  };
+
+  const validateCurrentStep = () => {
+    const controls = steps[currentStep].querySelectorAll("input, select, textarea");
+    for (const control of controls) {
+      if (control.required && !control.disabled && !control.reportValidity()) return false;
+    }
+
+    if (currentStep === 1 && !getSelectedProblemSummary()) {
+      if (problemError) {
+        problemError.textContent = bookingText(
+          "booking.chooseProblem",
+          "Please select at least one service/condition or specify under 'Other'."
+        );
+        problemError.classList.remove("hidden");
+      }
+      const firstProblem = form.querySelector('input[name="problemOption"]');
+      if (firstProblem) firstProblem.focus();
+      return false;
+    }
+
+    if (currentStep === 2) {
+      const slotSelect = document.getElementById("patientSlot");
+      if (slotSelect && !slotSelect.value) {
+        if (slotError) {
+          slotError.textContent = bookingText(
+            "booking.selectSlot",
+            "Choose an available time slot before requesting an appointment."
+          );
+          slotError.classList.remove("hidden");
+        }
+        const dateInput = document.getElementById("patientDate");
+        if (slotSelect.disabled && dateInput) dateInput.focus();
+        else slotSelect.focus();
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const advance = () => {
+    if (!validateCurrentStep()) return false;
+    if (currentStep < steps.length - 1) showStep(currentStep + 1);
+    return true;
+  };
+
+  nextButton.addEventListener("click", advance);
+  backButton.addEventListener("click", () => showStep(currentStep - 1));
+  form.querySelectorAll('input[name="problemOption"]').forEach((checkbox) => {
+    checkbox.addEventListener("change", () => {
+      if (problemError) problemError.classList.add("hidden");
+    });
+  });
+  const slotSelect = document.getElementById("patientSlot");
+  const dateInput = document.getElementById("patientDate");
+  [slotSelect, dateInput].forEach((control) => {
+    if (control) control.addEventListener("change", () => {
+      if (slotError) slotError.classList.add("hidden");
+    });
+  });
+  document.addEventListener("stepup-language-change", () => {
+    showStep(currentStep);
+  });
+  showStep(0);
+
+  return {
+    advance,
+    isFinalStep: () => currentStep === steps.length - 1,
+    validateCurrentStep,
+    reset: () => showStep(0)
+  };
+}
+
 // 5. Appointment request handler (pending clinic approval)
 async function handleAppointmentSubmit(e) {
   e.preventDefault();
+
+  if (appointmentWizardController && !appointmentWizardController.isFinalStep()) {
+    appointmentWizardController.advance();
+    return;
+  }
+  if (appointmentWizardController && !appointmentWizardController.validateCurrentStep()) return;
 
   if (!navigator.onLine) {
     const statusEl = document.getElementById("bookingStatus");
@@ -860,25 +1053,12 @@ async function handleAppointmentSubmit(e) {
     return;
   }
 
-  const selectedProblems = [];
-  document.querySelectorAll('input[name="problemOption"]:checked').forEach((cb) => {
-    selectedProblems.push(cb.value);
-  });
-
-  const otherCheck = document.getElementById("otherProblemCheck");
-  const otherTextEl = document.getElementById("otherProblemText");
-  const otherText = otherTextEl ? otherTextEl.value.trim() : "";
-
-  if (otherCheck && otherCheck.checked && otherText) {
-    selectedProblems.push(`Other: ${otherText}`);
-  }
-
-  if (selectedProblems.length === 0) {
+  const problemSummary = getSelectedProblemSummary();
+  if (!problemSummary) {
     alert(bookingText("booking.chooseProblem", "Please select at least one service/condition or specify under 'Other'."));
     return;
   }
 
-  const problemSummary = selectedProblems.join(", ");
   const submitBtn = e.target.querySelector('button[type="submit"]');
   const submitBtnLabel = submitBtn && submitBtn.querySelector('[data-i18n="booking.submit"]');
   const originalBtnText = submitBtnLabel ? submitBtnLabel.textContent : "Request Appointment";
@@ -1020,6 +1200,7 @@ async function handleAppointmentSubmit(e) {
     if (otherPlanBox) otherPlanBox.classList.add("hidden");
     if (statusEl) statusEl.classList.add("hidden");
     if (gpsInput) gpsInput.value = "";
+    if (appointmentWizardController) appointmentWizardController.reset();
   } catch (error) {
     console.error("Booking request failed:", error);
     if (bookingFeedback) {
