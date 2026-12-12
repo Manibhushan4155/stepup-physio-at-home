@@ -1,4 +1,5 @@
 const APPOINTMENT_HOLD_MINUTES = 60;
+const DEFAULT_WHATSAPP_ADMIN_PHONE = "919508481837";
 const APPOINTMENT_REQUESTS_SHEET_NAME = "Appointment Requests";
 const APPOINTMENT_CONFIRMED_SHEET_NAME = "Confirmed Appointments";
 const LEGACY_MASTER_SHEET_NAME = "All Details";
@@ -49,7 +50,11 @@ function setupAppointmentsSheet() {
   lock.waitLock(10000);
   try {
     spreadsheet.setSpreadsheetTimeZone("Asia/Kolkata");
-    PropertiesService.getScriptProperties().setProperty("SPREADSHEET_ID", spreadsheet.getId());
+    const scriptProperties = PropertiesService.getScriptProperties();
+    scriptProperties.setProperty("SPREADSHEET_ID", spreadsheet.getId());
+    if (!scriptProperties.getProperty("WHATSAPP_ADMIN_PHONE")) {
+      scriptProperties.setProperty("WHATSAPP_ADMIN_PHONE", DEFAULT_WHATSAPP_ADMIN_PHONE);
+    }
 
     const requestsSheet = getOrCreateAppointmentSheet_(
       spreadsheet, APPOINTMENT_REQUESTS_SHEET_NAME, APPOINTMENT_HEADERS
@@ -514,7 +519,7 @@ function notifyAdminWhatsApp_(booking) {
   const properties = PropertiesService.getScriptProperties();
   const accessToken = properties.getProperty("WHATSAPP_ACCESS_TOKEN");
   const phoneNumberId = properties.getProperty("WHATSAPP_PHONE_NUMBER_ID");
-  const adminPhone = properties.getProperty("WHATSAPP_ADMIN_PHONE");
+  const adminPhone = properties.getProperty("WHATSAPP_ADMIN_PHONE") || DEFAULT_WHATSAPP_ADMIN_PHONE;
   const templateName = properties.getProperty("WHATSAPP_TEMPLATE_NAME");
   const templateLanguage = properties.getProperty("WHATSAPP_TEMPLATE_LANGUAGE");
   const graphApiVersion = properties.getProperty("WHATSAPP_GRAPH_API_VERSION");

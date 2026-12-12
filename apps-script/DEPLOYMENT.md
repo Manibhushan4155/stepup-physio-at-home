@@ -50,6 +50,8 @@ In the bound Apps Script project, open **Project Settings → Script Properties*
 | `WHATSAPP_TEMPLATE_LANGUAGE` | Exact template language code, e.g. `en_US` |
 | `WHATSAPP_GRAPH_API_VERSION` | A currently supported Meta Graph API version, e.g. `vXX.0` replaced with the version shown in Meta's current documentation |
 
+When `setupAppointmentsSheet` is run, `WHATSAPP_ADMIN_PHONE` defaults to the clinic number `919508481837` already used on the website. Set or replace `WHATSAPP_ADMIN_PHONE` only if the WhatsApp admin recipient should be a different number.
+
 Save the properties, then deploy a new Apps Script web-app version. Until all six properties are configured, no WhatsApp message is attempted and booking requests continue to work with the admin email notification. After setup, submit one test booking and check the Apps Script execution log and the admin phone. Meta may charge for template messages according to its current pricing.
 
 ## 3. Connect the website
