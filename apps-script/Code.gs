@@ -3,9 +3,11 @@ const APPOINTMENT_REQUESTS_SHEET_NAME = "Appointment Requests";
 const APPOINTMENT_CONFIRMED_SHEET_NAME = "Confirmed Appointments";
 const APPOINTMENT_CHANGE_REQUESTS_SHEET_NAME = "Appointment Change Requests";
 const APPOINTMENT_REMINDER_LOG_SHEET_NAME = "Appointment Reminder Log";
+const APPOINTMENT_COMPLETION_LOG_SHEET_NAME = "Appointment Completion Email Log";
 const LEGACY_MASTER_SHEET_NAME = "All Details";
 const APPOINTMENT_STATUSES = ["PENDING", "CONFIRMED", "DECLINED", "CANCELLED", "EXPIRED", "CONFLICT"];
-const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED"];
+const CONFIRMED_STATUSES = ["CONFIRMED", "CANCELLED", "COMPLETED"];
+const APPOINTMENT_COMPLETION_LOG_HEADERS = ["Booking ID", "Attempted At", "Patient Email", "Status"];
 const APPOINTMENT_CHANGE_REQUEST_HEADERS = [
   "Request ID", "Booking ID", "Requested At", "Patient Email", "Request Type",
   "Current Date", "Current Time", "Preferred Date", "Preferred Time", "Status"
@@ -107,6 +109,31 @@ function setupAppointmentsSheet() {
   }
 }
 
+function enableCompletedAppointmentStatus() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  if (!spreadsheet) {
+    throw new Error("Open this script from the clinic's Google Sheet before running this helper.");
+  }
+  const confirmedSheet = spreadsheet.getSheetByName(APPOINTMENT_CONFIRMED_SHEET_NAME);
+  if (!confirmedSheet) {
+    throw new Error('The "' + APPOINTMENT_CONFIRMED_SHEET_NAME + '" tab was not found.');
+  }
+  const headers = confirmedSheet.getRange(1, 1, 1, CONFIRMED_HEADERS.length).getDisplayValues()[0];
+  if (CONFIRMED_HEADERS.some((header, index) => headers[index] !== header)) {
+    throw new Error("The confirmed appointments columns do not match the expected layout.");
+  }
+  const statusRule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(CONFIRMED_STATUSES, true)
+    .setAllowInvalid(false)
+    .build();
+  confirmedSheet.getRange(2, STATUS_COLUMN, Math.max(confirmedSheet.getMaxRows() - 1, 1), 1)
+    .setDataValidation(statusRule);
+  confirmedSheet.getRange(1, STATUS_COLUMN).setNote(
+    "Set to COMPLETED only after the session is finished. Completed appointments cannot be reopened or cancelled."
+  );
+  return 'The Confirmed Appointments status dropdown now includes "COMPLETED".';
+}
+
 function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
   const widths = {
     "Booking ID": 180,
@@ -149,7 +176,7 @@ function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
   });
   const statusColumn = headers.indexOf("Status") + 1;
   sheet.getRange(1, statusColumn).setNote(isConfirmedSheet
-    ? "Confirmed appointments remain on this tab. Change to CANCELLED only when the visit is cancelled."
+    ? "Confirmed appointments remain on this tab. Change to CANCELLED if the visit is cancelled, or COMPLETED after the session."
     : "Set a pending request to CONFIRMED, DECLINED, or CANCELLED. Pending holds expire automatically after 60 minutes.");
   if (!sheet.getFilter()) {
     sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).createFilter();
@@ -160,11 +187,12 @@ function formatAppointmentSheet_(sheet, headers, isConfirmedSheet) {
     ["CONFIRMED", "#dcfce7", "#166534"],
     ["DECLINED", "#fee2e2", "#991b1b"],
     ["CANCELLED", "#e2e8f0", "#334155"],
+    ["COMPLETED", "#ccfbf1", "#115e59"],
     ["EXPIRED", "#f1f5f9", "#475569"],
     ["CONFLICT", "#ffedd5", "#9a3412"]
   ];
   const rules = statusColors
-    .filter(([status]) => !isConfirmedSheet || status === "CONFIRMED" || status === "CANCELLED")
+    .filter(([status]) => !isConfirmedSheet || status === "CONFIRMED" || status === "CANCELLED" || status === "COMPLETED")
     .map(([status, background, color]) => SpreadsheetApp.newConditionalFormatRule()
       .whenTextEqualTo(status)
       .setBackground(background)
@@ -419,7 +447,7 @@ function doPost(event) {
     requestId: requestId,
     result: result
   }).replace(/</g, "\\u003c");
-  const html = '<!doctype html><meta charset="utf-8"><script>window.parent.postMessage(' +
+  const html = '<!doctype html><meta charset="utf-8"><script>window.top.postMessage(' +
     message + ', "*");</script>';
   return HtmlService.createHtmlOutput(html)
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -983,7 +1011,10 @@ function handleAppointmentStatusEdit(event) {
   ) return;
 
   const requestedStatus = String(event.value || editedRange.getValue() || "").toUpperCase();
-  if (!APPOINTMENT_STATUSES.includes(requestedStatus)) return;
+  const allowedStatuses = sheetName === APPOINTMENT_CONFIRMED_SHEET_NAME
+    ? CONFIRMED_STATUSES
+    : APPOINTMENT_STATUSES;
+  if (!allowedStatuses.includes(requestedStatus)) return;
   const bookingId = String(sheet.getRange(rowNumber, 1).getValue() || "");
   if (!bookingId) return;
 
@@ -991,6 +1022,8 @@ function handleAppointmentStatusEdit(event) {
   lock.waitLock(10000);
   let alertMessage = "";
   let patientNotification = null;
+  let completionLogSheet = null;
+  let completionLogRow = 0;
   try {
     const sheets = getAppointmentSheets_();
     const now = new Date();
@@ -1054,9 +1087,42 @@ function handleAppointmentStatusEdit(event) {
         patientNotification = { booking: bookingFromRow_(rowValues), status: requestedStatus };
       }
     } else {
-      if (!["CONFIRMED", "CANCELLED"].includes(requestedStatus)) return;
       const previousStatus = String(event.oldValue || "").toUpperCase();
-      if (requestedStatus === "CONFIRMED" && previousStatus !== "CONFIRMED") {
+      if (previousStatus === "COMPLETED") {
+        if (requestedStatus !== "COMPLETED") {
+          bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("COMPLETED");
+          alertMessage = "A completed appointment cannot be reopened or cancelled. The status was restored to COMPLETED.";
+        }
+      } else if (requestedStatus === "COMPLETED" && previousStatus !== "CONFIRMED") {
+        bookingSheet.getRange(currentRow, STATUS_COLUMN)
+          .setValue(previousStatus === "CANCELLED" ? "CANCELLED" : "CONFIRMED");
+        alertMessage = "Only a confirmed appointment can be marked COMPLETED. The previous status was restored.";
+      } else if (requestedStatus === "COMPLETED") {
+        try {
+          const spreadsheet = bookingSheet.getParent();
+          completionLogSheet = getOrCreateAuxiliarySheet_(
+            spreadsheet,
+            APPOINTMENT_COMPLETION_LOG_SHEET_NAME,
+            APPOINTMENT_COMPLETION_LOG_HEADERS
+          );
+          const lastLogRow = completionLogSheet.getLastRow();
+          const matchingLog = lastLogRow > 1
+            ? completionLogSheet.getRange(2, 1, lastLogRow - 1, APPOINTMENT_COMPLETION_LOG_HEADERS.length)
+              .getValues()
+              .find((logRow) => String(logRow[0] || "") === bookingId)
+            : null;
+          if (!matchingLog) {
+            completionLogRow = lastLogRow + 1;
+            completionLogSheet.getRange(completionLogRow, 1, 1, APPOINTMENT_COMPLETION_LOG_HEADERS.length)
+              .setValues([[bookingId, new Date(), String(rowValues[EMAIL_INDEX] || ""), "SENDING"]]);
+            patientNotification = { booking: bookingFromRow_(rowValues), status: "COMPLETED" };
+          }
+        } catch (error) {
+          bookingSheet.getRange(currentRow, STATUS_COLUMN).setValue("CONFIRMED");
+          console.error("Could not prepare the completion email log: " + safeMessage_(error));
+          alertMessage = "The completion email log could not be prepared, so the appointment status was restored to CONFIRMED. Please try again or contact support.";
+        }
+      } else if (requestedStatus === "CONFIRMED" && previousStatus !== "CONFIRMED") {
         const requestRows = readAppointments_(sheets.requests);
         expirePendingRows_(sheets.requests, requestRows, now);
         const confirmedRows = readAppointments_(sheets.confirmed);
@@ -1088,11 +1154,22 @@ function handleAppointmentStatusEdit(event) {
     lock.releaseLock();
   }
   if (alertMessage) sendAdminStatusAlert_(alertMessage);
-  if (patientNotification && !notifyPatient_(patientNotification.booking, patientNotification.status)) {
-    sendAdminStatusAlert_(
-      "The booking status was updated to " + patientNotification.status +
-      ", but the patient email could not be sent. Please contact the patient directly."
-    );
+  if (patientNotification) {
+    const emailSent = notifyPatient_(patientNotification.booking, patientNotification.status);
+    if (patientNotification.status === "COMPLETED") {
+      try {
+        completionLogSheet.getRange(completionLogRow, 4).setValue(emailSent ? "SENT" : "FAILED");
+      } catch (error) {
+        console.error("Could not update the completion email log: " + safeMessage_(error));
+        sendAdminStatusAlert_("A completion email was attempted, but its log could not be updated. Check the completion email log and contact the patient if needed.");
+      }
+    }
+    if (!emailSent) {
+      sendAdminStatusAlert_(
+        "The booking status was updated to " + patientNotification.status +
+        ", but the patient email could not be sent. Please contact the patient directly."
+      );
+    }
   }
 }
 
@@ -1136,11 +1213,37 @@ function notifyPatient_(booking, status) {
       subject: "Your physiotherapy appointment request expired",
       body: "The clinic did not confirm your request within the 60-minute hold period. Please submit a new request to choose an available time.",
       bodyHindi: "क्लिनिक ने 60 मिनट की अवधि में अनुरोध की पुष्टि नहीं की। उपलब्ध समय चुनने के लिए नया अनुरोध भेजें।"
+    },
+    COMPLETED: {
+      subject: "Your physiotherapy session is complete",
+      body: "The clinic has marked your physiotherapy session as complete. If you wish, please share honest feedback about your experience.",
+      bodyHindi: "क्लिनिक ने आपका फिजियोथेरेपी सेशन पूरा दर्ज किया है। यदि आप चाहें, तो अपने अनुभव के बारे में ईमानदार प्रतिक्रिया साझा करें।"
     }
   };
   const message = messages[status];
   if (!message || !booking.email) return false;
   try {
+    if (status === "COMPLETED") {
+      return sendPatientReceiptEmail_({
+        to: booking.email,
+        subject: message.subject,
+        body: [
+          "Hello " + booking.name + ",",
+          "",
+          message.body,
+          message.bodyHindi,
+          "",
+          "Share feedback (optional) / अपनी प्रतिक्रिया दें (वैकल्पिक):",
+          "https://stepup-physio-at-home.vercel.app/#testimonials",
+          "",
+          "The review form opens an email to the clinic. Your feedback is not published automatically.",
+          "समीक्षा फ़ॉर्म क्लिनिक को ईमेल खोलेगा। आपकी प्रतिक्रिया अपने-आप वेबसाइट पर प्रकाशित नहीं होगी।",
+          "",
+          "Step Up Physio At Home"
+        ].join("\n"),
+        name: "Step Up Physio At Home"
+      }, "Patient completion email failed");
+    }
     const statusUrl = bookingStatusUrl_(booking.id);
     const calendarUrl = status === "CONFIRMED" ? googleCalendarUrl_(booking) : "";
     const emailOptions = {

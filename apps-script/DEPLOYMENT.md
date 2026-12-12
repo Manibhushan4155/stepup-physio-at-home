@@ -13,7 +13,7 @@ The website's static frontend cannot safely reserve a slot by reading a private 
 
 Running setup permanently deletes the `All Details` tab and all data in it, as requested. Existing `Appointment Requests` and `Confirmed Appointments` tabs are upgraded by adding a blank `Patient Email` column; their current rows are preserved. Do not delete those tabs or share the spreadsheet publicly.
 
-For an existing installation, update the script and deploy a new web-app version; do not rerun `setupAppointmentsSheet` just to enable these features. The two auxiliary tabs described below are created automatically when first needed.
+For an existing installation, update the script and deploy a new web-app version; do not rerun `setupAppointmentsSheet` just to enable these features. It can delete the legacy `All Details` tab. To enable the new completed status on an existing spreadsheet, select and run `enableCompletedAppointmentStatus` once from the Apps Script editor. This helper updates only the `Confirmed Appointments` status dropdown and does not change or delete appointment data. The auxiliary tabs described below are created automatically when first needed.
 
 ## 2. Deploy the web app
 
@@ -70,6 +70,7 @@ For an existing web app deployment, select **Deploy → Manage deployments**, ed
 - Change a request's status to `CONFIRMED` to move it to `Confirmed Appointments`; it is removed from `Appointment Requests` and its hold-expiry value is cleared.
 - Requests marked `DECLINED`, `CANCELLED`, `EXPIRED`, or `CONFLICT` stay in `Appointment Requests` with that status. Declined, cancelled, and expired requests release the slot.
 - To cancel an already-confirmed appointment, change its status to `CANCELLED` in `Confirmed Appointments`; the record stays there for reference and the slot is released.
+- After a confirmed session is finished, change its status to `COMPLETED` in `Confirmed Appointments`. The patient receives one optional, honest-feedback email linking to the website review form. Completed appointments cannot be reopened or cancelled through the status dropdown. Attempts and delivery results are recorded in `Appointment Completion Email Log`; if delivery fails, the admin is alerted to contact the patient.
 - Review patient-submitted changes in `Appointment Change Requests`. For a rescheduling request, check the preferred time against the schedule, then update the original appointment yourself. For cancellation, update the original booking's status to `CANCELLED`. Mark each request `COMPLETED` or `DECLINED`; the request action alone never changes the booking.
 - Reminder attempts and results are recorded in `Appointment Reminder Log`. Check this tab if a patient reports not receiving a reminder; after three failed attempts, the admin is emailed to contact the patient.
 - The patient receives an email when the request is confirmed, declined, cancelled, cannot be confirmed because the time was taken, or expires. Confirmed emails include an optional Google Calendar link. If an email cannot be sent, the admin receives an alert to contact the patient.

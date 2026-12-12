@@ -295,7 +295,10 @@ function submitAppointmentRequest(booking, action = "booking") {
 
     const timeoutId = window.setTimeout(() => finish(new Error("The clinic schedule did not respond. Please try again.")), 15000);
     const handleMessage = (event) => {
-      if (event.source !== iframe.contentWindow) return;
+      // Apps Script responds from a nested Google sandbox frame, not iframe.contentWindow.
+      const trustedGoogleOrigin = event.origin === "https://script.google.com" ||
+        /^https:\/\/(?:[a-z0-9-]+-)?script\.googleusercontent\.com$/i.test(event.origin);
+      if (!trustedGoogleOrigin) return;
       const message = event.data;
       if (!message || message.source !== "stepup-appointment-api" || message.requestId !== requestId) return;
       finish(null, message.result);
@@ -345,6 +348,7 @@ function initBookingStatus() {
   const statusCopy = {
     PENDING: ["status.pending", "Your request is waiting for the clinic's review. It is not confirmed yet."],
     CONFIRMED: ["status.confirmed", "Your appointment is confirmed by the clinic."],
+    COMPLETED: ["status.completed", "The clinic has marked your physiotherapy session as complete. We hope your visit went well."],
     DECLINED: ["status.declined", "The clinic could not approve this request. Contact the clinic if you need help choosing another time."],
     CANCELLED: ["status.cancelled", "This appointment has been cancelled. Contact the clinic if you need help rescheduling."],
     EXPIRED: ["status.expired", "The request hold expired before confirmation. Please submit a new request to choose an available time."],
